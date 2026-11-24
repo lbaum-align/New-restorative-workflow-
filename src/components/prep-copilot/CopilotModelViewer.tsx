@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import CopilotScene from './CopilotScene';
+import { PickRegistrar } from '../../dev/PickRegistrar';
 
 interface CopilotModelViewerProps {
   children?: React.ReactNode;
@@ -23,6 +24,7 @@ export default function CopilotModelViewer({ children, disableRotate = false }: 
         style={{ width: '100%', height: '100%', background: '#d6e7f1', touchAction: 'none', cursor: disableRotate ? 'crosshair' : 'grab' }}
         dpr={typeof window !== 'undefined' ? window.devicePixelRatio : 1}
       >
+        <PickRegistrar label="Prep Copilot viewer" source="src/components/prep-copilot/CopilotModelViewer.tsx" />
         <Suspense fallback={null}>
           <CopilotScene disableRotate={disableRotate}>{children}</CopilotScene>
         </Suspense>

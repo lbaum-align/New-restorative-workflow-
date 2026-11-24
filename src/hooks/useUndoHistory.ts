@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useReducer } from "react";
 
 const MAX_HISTORY = 10;
 
@@ -37,51 +37,74 @@ export interface UndoHistoryState {
   future: ScanSnapshot[];
 }
 
-export function useUndoHistory(): UndoHistoryState {
-  // Linear history array — snapshots from oldest (0) to newest
-  const [history, setHistory] = useState<ScanSnapshot[]>([]);
-  // Pointer to the currently active snapshot (-1 = nothing in history yet)
-  const [pointer, setPointer] = useState(-1);
+type State = { history: ScanSnapshot[]; pointer: number };
+type Action =
+  | { type: 'push'; snapshot: Omit<ScanSnapshot, 'label'>; label: string }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'jumpTo'; index: number }
+  | { type: 'accept' }
+  | { type: 'reset' };
 
-  const push = (snapshot: Omit<ScanSnapshot, "label">, label: string) => {
-    setHistory(prev => {
-      // Discard any redo future, then append
-      const trimmed = prev.slice(0, pointer + 1);
-      const next = [...trimmed, { ...snapshot, label }];
-      return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
-    });
-    setPointer(Math.min(pointer + 1, MAX_HISTORY - 1));
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'push': {
+      const trimmed = state.history.slice(0, state.pointer + 1);
+      const next = [...trimmed, { ...action.snapshot, label: action.label }];
+      const bounded = next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
+      return { history: bounded, pointer: bounded.length - 1 };
+    }
+    case 'undo':
+      if (state.pointer <= 0) return state;
+      return { ...state, pointer: state.pointer - 1 };
+    case 'redo':
+      if (state.pointer >= state.history.length - 1) return state;
+      return { ...state, pointer: state.pointer + 1 };
+    case 'jumpTo':
+      if (action.index < 0 || action.index >= state.history.length) return state;
+      return { ...state, pointer: action.index };
+    case 'accept': {
+      const newHistory = state.history.slice(0, state.pointer + 1);
+      return { history: newHistory, pointer: newHistory.length - 1 };
+    }
+    case 'reset':
+      return { history: [], pointer: -1 };
+    default:
+      return state;
+  }
+}
+
+export function useUndoHistory(): UndoHistoryState {
+  const [state, dispatch] = useReducer(reducer, { history: [], pointer: -1 });
+  const { history, pointer } = state;
+
+  const push = (snapshot: Omit<ScanSnapshot, 'label'>, label: string) => {
+    dispatch({ type: 'push', snapshot, label });
   };
 
   const undo = (): ScanSnapshot | null => {
     if (pointer <= 0) return null;
-    const newPointer = pointer - 1;
-    setPointer(newPointer);
-    return history[newPointer] ?? null;
+    const snap = history[pointer - 1] ?? null;
+    dispatch({ type: 'undo' });
+    return snap;
   };
 
   const redo = (): ScanSnapshot | null => {
     if (pointer >= history.length - 1) return null;
-    const newPointer = pointer + 1;
-    setPointer(newPointer);
-    return history[newPointer] ?? null;
+    const snap = history[pointer + 1] ?? null;
+    dispatch({ type: 'redo' });
+    return snap;
   };
 
   const jumpTo = (index: number): ScanSnapshot | null => {
     if (index < 0 || index >= history.length) return null;
-    setPointer(index);
-    return history[index];
+    const snap = history[index];
+    dispatch({ type: 'jumpTo', index });
+    return snap;
   };
 
-  const accept = () => {
-    setHistory(prev => prev.slice(0, pointer + 1));
-    // pointer stays at its current value (which is now the last index)
-  };
-
-  const reset = () => {
-    setHistory([]);
-    setPointer(-1);
-  };
+  const accept = () => dispatch({ type: 'accept' });
+  const reset = () => dispatch({ type: 'reset' });
 
   const safePointer = Math.max(0, pointer);
   const total = history.length;

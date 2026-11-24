@@ -16,6 +16,7 @@ import { useGuidanceEngine } from './useGuidanceEngine';
 import GuidanceOverlay from './GuidanceOverlay';
 import GuidanceArrows3D from './GuidanceArrows3D';
 import type { ScanPhase, GuidanceState, ModelBounds, GuidanceMode } from './types';
+import { PickRegistrar } from '../../dev/PickRegistrar';
 
 // ─── Inner scene ──────────────────────────────────────────────────────────────
 
@@ -27,9 +28,18 @@ const _projVec = new THREE.Vector3();
 
 type JawType = 'upper' | 'lower' | 'bite';
 
+export interface CoverageApi {
+  take: () => Float32Array | null;
+  restore: (data: Float32Array) => void;
+  fillAll: () => void;
+  reset: () => void;
+  generateSegmentSnapshot: (fraction: number) => Float32Array | null;
+}
+
 interface SceneProps {
   onGuidanceUpdate: (g: GuidanceState) => void;
   onReset?: number;
+  onFill?: number;
   guidanceMode?: GuidanceMode;
   lockModel?: boolean;
   isScanningRef?: React.RefObject<boolean>;
@@ -39,6 +49,16 @@ interface SceneProps {
   /** Hide the 3D jaw model mesh (guidance overlay stays visible) */
   hideModel?: boolean;
   jaw?: JawType;
+  /** When true, unscanned areas render as vivid blue; disappear as scanned */
+  feedbackMode?: boolean;
+  /** When true, painting accumulates continuously as the wand moves (no S key needed) */
+  continuousScan?: boolean;
+  /** Ref populated with snapshot/restore functions for external undo/redo */
+  coverageApi?: React.MutableRefObject<CoverageApi | null>;
+  /** Called once when the coverage API is first populated (jaw model loaded) */
+  onCoverageApiReady?: () => void;
+  /** When true, segments with aReveal=0 are discarded (invisible) — used for facelift undo demo */
+  revealDriven?: boolean;
 }
 
 const DOF_AXIS: Record<string, 'lr'|'ud'|'fb'|'roll'|'pitch'|'yaw'> = {
@@ -61,7 +81,7 @@ const JAW_MODEL_URL: Record<JawType, string> = {
 // Cache loaded geometries so we never reload the same file
 const geoCache: Record<string, THREE.BufferGeometry> = {};
 
-function Scene({ onGuidanceUpdate, onReset, guidanceMode, lockModel, isScanningRef, wandOffsetRef, showArrows3D = true, hideModel = false, jaw = 'upper' }: SceneProps) {
+function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isScanningRef, wandOffsetRef, showArrows3D = true, hideModel = false, jaw = 'upper', feedbackMode = false, continuousScan = false, coverageApi, onCoverageApiReady, revealDriven = false }: SceneProps) {
   const [loadedGeo, setLoadedGeo] = useState<THREE.BufferGeometry | null>(() => geoCache[jaw] || null);
 
   useEffect(() => {
@@ -144,7 +164,16 @@ function Scene({ onGuidanceUpdate, onReset, guidanceMode, lockModel, isScanningR
   }, [geometry]);
 
   // 3D surface brush — paints the per-vertex reveal attribute on enhancedGeo.
-  const { paintAtLocal, getCoverage, getRegionCoverage, reset } = useBrushReveal(enhancedGeo);
+  const { paintAtLocal, getCoverage, getRegionCoverage, reset, fillAll, getSnapshot, restoreFromSnapshot, generateSegmentSnapshot } = useBrushReveal(enhancedGeo);
+
+  // Expose snapshot/restore/fill/reset/generate to parent for undo/redo coverage
+  useEffect(() => {
+    if (coverageApi) {
+      coverageApi.current = { take: getSnapshot, restore: restoreFromSnapshot, fillAll, reset, generateSegmentSnapshot };
+      onCoverageApiReady?.();
+    }
+    return () => { if (coverageApi) coverageApi.current = null; };
+  }, [coverageApi, getSnapshot, restoreFromSnapshot, fillAll, reset, generateSegmentSnapshot]);
 
   useLayoutEffect(() => {
     if (groupRef.current) groupRef.current.rotation.set(BASE_ROT_X, 0, BASE_ROT_Z);
@@ -174,6 +203,13 @@ function Scene({ onGuidanceUpdate, onReset, guidanceMode, lockModel, isScanningR
     }
   }, [onReset]);
 
+  // ── Fill all (redo) ───────────────────────────────────────────────────────
+  useEffect(() => {
+    if (onFill && onFill > 0) {
+      fillAll();
+      setPhase('complete');
+    }
+  }, [onFill]);
 
   // ── Frame loop ────────────────────────────────────────────────────────────
   useFrame(() => {
@@ -233,7 +269,7 @@ function Scene({ onGuidanceUpdate, onReset, guidanceMode, lockModel, isScanningR
     const coverage = getCoverage();
     let currentPhase: ScanPhase = phase;
 
-    const isSKeyDown = isScanningRef ? isScanningRef.current : false;
+    const isSKeyDown = continuousScan || (isScanningRef ? isScanningRef.current : false);
     frameCount.current++;
 
     if (coverage >= 0.95) {
@@ -335,10 +371,10 @@ function Scene({ onGuidanceUpdate, onReset, guidanceMode, lockModel, isScanningR
         {/* Upper arch is exported crowns-up; roll it 180° about the view axis
             so crowns point down (anatomically correct) while keeping the same
             face toward the camera. */}
-        <group rotation={[0, 0, jaw === 'upper' ? Math.PI : 0]}>
+        <group rotation={[0, 0, jaw === 'upper' || jaw === 'lower' ? Math.PI : 0]}>
           <group ref={groupRef}>
             <mesh ref={meshRef} geometry={enhancedGeo} scale={0.055} visible={!hideModel}>
-              <RevealMaterial />
+              <RevealMaterial feedbackMode={feedbackMode} revealDriven={revealDriven} />
             </mesh>
             {/* Invisible scan box — catches raycasts reliably from any angle */}
             <mesh ref={scanPlaneRef} scale={0.055} renderOrder={-1}>
@@ -374,6 +410,7 @@ function Scene({ onGuidanceUpdate, onReset, guidanceMode, lockModel, isScanningR
 
 interface ScanGuidanceViewerProps {
   resetTrigger: number;
+  fillTrigger?: number;
   guidanceMode?: GuidanceMode;
   lockModel?: boolean;
   hideTopBar?: boolean;
@@ -390,9 +427,19 @@ interface ScanGuidanceViewerProps {
   jaw?: JawType;
   /** Freeze the ghost wand animation (idle scan-assist state — shows static white silhouette) */
   pauseAnimation?: boolean;
+  /** Live Feedback mode: show blue marks on unscanned areas; clear as scanning happens */
+  feedbackMode?: boolean;
+  /** Painting accumulates continuously as wand moves (no S key needed) */
+  continuousScan?: boolean;
+  /** Ref populated with take/restore functions for undo/redo coverage snapshots */
+  coverageApi?: React.MutableRefObject<CoverageApi | null>;
+  /** Called once when the coverage API is first populated (jaw model loaded and ready) */
+  onCoverageApiReady?: () => void;
+  /** When true, segments with aReveal=0 are discarded — used for facelift undo demo */
+  revealDriven?: boolean;
 }
 
-export default function ScanGuidanceViewer({ resetTrigger, guidanceMode = 'classic', lockModel = false, hideTopBar = false, showArrows = true, ghostMain = false, syncMain = false, hideMain = false, hideModel = false, requireRightClick = false, jaw = 'upper', pauseAnimation = false }: ScanGuidanceViewerProps) {
+export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guidanceMode = 'classic', lockModel = false, hideTopBar = false, showArrows = true, ghostMain = false, syncMain = false, hideMain = false, hideModel = false, requireRightClick = false, jaw = 'upper', pauseAnimation = false, feedbackMode = false, continuousScan = false, coverageApi, onCoverageApiReady, revealDriven = false }: ScanGuidanceViewerProps) {
   const [guidance, setGuidance] = useState<GuidanceState>({
     phase: 'idle', direction: null, hint: '', coveragePercent: 0,
     activeRegion: null, regions: [],
@@ -555,9 +602,11 @@ export default function ScanGuidanceViewer({ resetTrigger, guidanceMode = 'class
         style={{ touchAction: 'none' }}
         dpr={[1, 2]}
       >
+        <PickRegistrar label="Scan viewer" source="src/components/scan-guidance/ScanGuidanceViewer.tsx" />
         <Scene
           onGuidanceUpdate={handleGuidance}
           onReset={resetTrigger}
+          onFill={fillTrigger}
           guidanceMode={guidanceMode}
           lockModel={lockModel}
           isScanningRef={isScanningRef}
@@ -565,6 +614,11 @@ export default function ScanGuidanceViewer({ resetTrigger, guidanceMode = 'class
           showArrows3D={showArrows}
           hideModel={hideModel}
           jaw={jaw}
+          feedbackMode={false}
+          continuousScan={continuousScan}
+          coverageApi={coverageApi}
+          onCoverageApiReady={onCoverageApiReady}
+          revealDriven={revealDriven}
         />
       </Canvas>
 
@@ -583,6 +637,7 @@ export default function ScanGuidanceViewer({ resetTrigger, guidanceMode = 'class
         hideMain={hideMain}
         keyDir={keyDir}
         pauseAnimation={pauseAnimation}
+        feedbackMode={feedbackMode}
       />
     </div>
   );

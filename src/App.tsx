@@ -50,6 +50,17 @@ export default function App() {
   const [scanAssistEnabled, setScanAssistEnabled] = useState(true);
   const [canvasBg, setCanvasBg] = useState('#E0EDF4');
   const [isCanvasThemeMode, setIsCanvasThemeMode] = useState(false);
+  const [uiVariant, setUiVariant] = useState<'legacy' | 'facelift'>(() => {
+    return (localStorage.getItem('uiVariant') as 'legacy' | 'facelift') || 'facelift';
+  });
+
+  const toggleUiVariant = () => {
+    setUiVariant(v => {
+      const next = v === 'legacy' ? 'facelift' : 'legacy';
+      localStorage.setItem('uiVariant', next);
+      return next;
+    });
+  };
 
   // Reset everything and go home — canvas always resets to default
   const goHome = () => {
@@ -122,6 +133,7 @@ export default function App() {
           // On the multi-layer scan page and in scan guidance, H toggles the floating panels (handled inside ScanPageMultiLayer) — don't hijack it for navigation.
           if (currentView === 'scanGuidance') break;
           if (currentView === 'flow' && flowStep === 'scanMultiLayer') break;
+          if (currentView === 'flow' && flowStep === 'multiLayerView') break;
           goHome();
           break;
 
@@ -443,6 +455,8 @@ export default function App() {
             isCanvasThemeMode={isCanvasThemeMode}
             scanAssistEnabled={scanAssistEnabled}
             onScanAssistEnabledChange={setScanAssistEnabled}
+            uiVariant={uiVariant}
+            onToggleUiVariant={toggleUiVariant}
           />
         </LayoutGroup>
       );
@@ -462,6 +476,8 @@ export default function App() {
             selectedBiteOptions={selectedBiteOptions}
             canvasBg={canvasBg}
             onCanvasBgChange={setCanvasBg}
+            uiVariant={uiVariant}
+            onToggleUiVariant={toggleUiVariant}
           />
         </LayoutGroup>
       );

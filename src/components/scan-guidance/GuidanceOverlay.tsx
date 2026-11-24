@@ -1,6 +1,8 @@
-import React, { useContext } from 'react';
+import React, { useContext, useState, useEffect } from 'react';
 import { color, font, space, radius, transition } from '../../design-system/tokens';
 import WandArrowCanvas from './WandArrowCanvas';
+import Wand3D from './Wand3D';
+import { useWandFlags } from './wandFlags';
 import type {
   GuidanceState, ScanStage, FrameEdge, GuidanceDirection, ScanRegion, GuidanceMode,
 } from './types';
@@ -8,6 +10,7 @@ import type {
 const ShowArrowsContext  = React.createContext(true);
 const GhostMainContext   = React.createContext({ ghostMain: false, syncMain: false, hideMain: false, keyDir: 0 as -1 | 0 | 1 });
 const PauseAnimContext   = React.createContext(false);
+const FeedbackModeContext = React.createContext(false);
 
 interface GuidanceOverlayProps {
   guidance: GuidanceState;
@@ -32,6 +35,8 @@ interface GuidanceOverlayProps {
   keyDir?: -1 | 0 | 1;
   /** Freeze the ghost wand CSS animation (idle scan-assist state — shows white silhouette only) */
   pauseAnimation?: boolean;
+  /** Scale up wand (solid + animated ghost) when Live Feedback mode is active */
+  feedbackMode?: boolean;
 }
 
 const ARROW_RED          = '#E74C3C';
@@ -1038,11 +1043,11 @@ function GhostOverlay({ mode, g, f }: { mode: string; g: GuidanceState; f: boole
   const isScanning = g.phase === 'scanning';
 
   // Real frame colors
-  const realBorder = f ? '#16A34A' : isScanning ? GW : 'rgba(0,154,206,0.5)';
+  const realBorder = f ? '#16A34A' : GW;
   const realGlow = f
     ? '0 0 24px 8px rgba(22,163,74,0.4), inset 0 0 12px 2px rgba(22,163,74,0.15)'
     : isScanning
-    ? '0 0 20px 6px rgba(0,154,206,0.3), inset 0 0 10px 2px rgba(0,154,206,0.08)'
+    ? '0 0 20px 6px rgba(255,255,255,0.3), inset 0 0 10px 2px rgba(255,255,255,0.08)'
     : 'none';
 
   // Ghost frame
@@ -1062,10 +1067,10 @@ function GhostOverlay({ mode, g, f }: { mode: string; g: GuidanceState; f: boole
       }}>
         <div style={{
           width: '100%', height: '100%',
-          border: '3px dashed rgba(0,154,206,0.55)',
+          border: '3px dashed rgba(255,255,255,1)',
           borderRadius: '14px',
-          boxShadow: '0 0 18px 5px rgba(0,154,206,0.2), inset 0 0 12px 2px rgba(0,154,206,0.05)',
-          background: 'rgba(0,154,206,0.04)',
+          boxShadow: '0 0 18px 5px rgba(255,255,255,0.35), inset 0 0 12px 2px rgba(255,255,255,0.08)',
+          background: 'rgba(255,255,255,0.04)',
           transition: 'border-color 0.3s ease',
         }}>
         </div>
@@ -1558,18 +1563,19 @@ const WAND_KF = `
   @keyframes wand-yaw       { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 18px),-29.3%) perspective(350px) rotateY(-18deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 18px),-29.3%) perspective(350px) rotateY(18deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 18px),-29.3%) perspective(350px) rotateY(-18deg)} }
 `;
 
-function WandSilhouette({ strokeColor, opacity, dashed, ghost }: { strokeColor: string; opacity: number; dashed?: boolean; ghost?: boolean }) {
+function WandSilhouette({ strokeColor, opacity, dashed, ghost, flipY, fillColor }: { strokeColor: string; opacity: number; dashed?: boolean; ghost?: boolean; flipY?: boolean; fillColor?: string }) {
   // Ghost renders as a clean, unified continuous outline — no dashes/dots, no fill — with a thin, modern stroke.
   const dash = (dashed && !ghost) ? '10 6' : undefined;
   const sw = ghost ? '2.6' : '2.72527';
+  const glow = fillColor ? `drop-shadow(0 0 10px ${fillColor}99)` : ghost ? 'drop-shadow(0 0 5px rgba(255,255,255,0.35))' : undefined;
   return (
-    <svg width="100%" height="100%" viewBox="0 0 251 561" fill="none" preserveAspectRatio="xMidYMid meet" style={{ opacity, filter: ghost ? 'drop-shadow(0 0 5px rgba(0,154,206,0.3))' : undefined }}>
+    <svg width="100%" height="100%" viewBox="0 0 251 561" fill="none" preserveAspectRatio="xMidYMid meet" style={{ opacity: `calc(${opacity} * var(--wand-opacity, 1))`, filter: glow, transform: flipY ? 'scaleY(-1)' : undefined }}>
       <path
         d="M249.361 560.044L232.599 25.1221C232.185 11.8815 221.331 1.36279 208.084 1.36279H53.8173C40.7683 1.36279 30.0037 11.5798 29.3232 24.6111L1.36084 560.044"
-        stroke={strokeColor} strokeWidth={sw} strokeDasharray={dash} fill="none"
+        stroke={strokeColor} strokeWidth={sw} style={{ strokeWidth: `var(--wand-stroke, ${sw})` }} strokeDasharray={dash} fill={fillColor ?? 'none'}
         strokeLinejoin="round" strokeLinecap="round"
       />
-      <rect x="49.7235" y="30.7254" width="163.516" height="267.077" stroke={strokeColor} strokeWidth={sw} strokeDasharray={dash} fill="none" rx="10" strokeLinejoin="round" strokeLinecap="round" />
+      <rect x="49.7235" y="30.7254" width="163.516" height="267.077" stroke={strokeColor} strokeWidth={sw} style={{ strokeWidth: `var(--wand-stroke, ${sw})` }} strokeDasharray={dash} fill={fillColor ? 'rgba(0,0,0,0.15)' : 'none'} rx="10" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1589,17 +1595,23 @@ function WandFrame({ mode, flashActive, children, anim }: {
   mode: string; flashActive: boolean; children?: React.ReactNode; anim?: string;
 }) {
   const bc = flashActive ? '#16A34A' : 'rgba(255,255,255,0.85)';
+  const feedbackMode = useContext(FeedbackModeContext);
   return (
     <div style={{
-      position: 'absolute', top: '50%', left: '50%',
-      width: 'clamp(140px, 14vw, 200px)', height: 'clamp(310px, 31vw, 450px)',
-      transform: 'translate(-50%,-29.3%)', pointerEvents: 'none',
-      transformStyle: 'preserve-3d',
-      animation: anim,
-      filter: 'drop-shadow(0 0 6px rgba(255,255,255,0.3))',
+      position: 'absolute', inset: 0, pointerEvents: 'none',
+      ...(feedbackMode ? { transform: 'scale(1.45)', transformOrigin: '50% 50%' } : {}),
     }}>
-      <WandSilhouette strokeColor={bc} opacity={1} />
-      {children}
+      <div style={{
+        position: 'absolute', top: '50%', left: '50%',
+        width: 'clamp(140px, 14vw, 200px)', height: 'clamp(310px, 31vw, 450px)',
+        transform: 'translate(-50%,-29.3%)', pointerEvents: 'none',
+        transformStyle: 'preserve-3d',
+        animation: anim,
+        filter: 'drop-shadow(0 0 6px rgba(255,255,255,0.3))',
+      }}>
+        <WandSilhouette strokeColor={bc} opacity={1} />
+        {children}
+      </div>
     </div>
   );
 }
@@ -1703,12 +1715,23 @@ const GWAND_KF = `
   @keyframes gwand-float-roll  { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 20px),-29.3%) rotate(-12deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 20px),-29.3%) rotate(12deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 20px),-29.3%) rotate(-12deg)} }
   @keyframes gwand-float-pitch { 0%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateX(-16deg)} 50%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateX(16deg)} 100%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateX(-16deg)} }
   @keyframes gwand-float-yaw   { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 18px),-29.3%) perspective(350px) rotateY(-18deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 18px),-29.3%) perspective(350px) rotateY(18deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 18px),-29.3%) perspective(350px) rotateY(-18deg)} }
-  @keyframes gwand-float-tilt3d { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 25px),-29.3%) perspective(250px) rotateY(-35deg) rotateX(6deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 25px),-29.3%) perspective(250px) rotateY(35deg) rotateX(-6deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 25px),-29.3%) perspective(250px) rotateY(-35deg) rotateX(6deg)} }
+  @keyframes gwand-float-tilt3d { 0%{transform:translate(-50%,-29.3%) perspective(800px) rotateY(0deg)} 25%{transform:translate(-50%,-35%) perspective(800px) rotateY(-75deg)} 50%{transform:translate(-50%,-29.3%) perspective(800px) rotateY(0deg)} 75%{transform:translate(-50%,-35%) perspective(800px) rotateY(75deg)} 100%{transform:translate(-50%,-29.3%) perspective(800px) rotateY(0deg)} }
+  @keyframes gwand-combined {
+    0%   {transform:translate(-50%,-70.7%) perspective(800px) rotateY(0deg) rotateX(0deg)}
+    12.5%{transform:translate(-50%,-76.4%) perspective(800px) rotateY(-75deg) rotateX(0deg)}
+    25%  {transform:translate(-50%,-70.7%) perspective(800px) rotateY(0deg) rotateX(0deg)}
+    37.5%{transform:translate(-50%,-76.4%) perspective(800px) rotateY(75deg) rotateX(0deg)}
+    50%  {transform:translate(-50%,-70.7%) perspective(800px) rotateY(0deg) rotateX(0deg)}
+    62.5%{transform:translate(-50%,-74.4%) perspective(800px) rotateY(0deg) rotateX(-55deg)}
+    75%  {transform:translate(-50%,-70.7%) perspective(800px) rotateY(0deg) rotateX(0deg)}
+    87.5%{transform:translate(-50%,-74.4%) perspective(800px) rotateY(0deg) rotateX(55deg)}
+    100% {transform:translate(-50%,-70.7%) perspective(800px) rotateY(0deg) rotateX(0deg)}
+  }
   @keyframes gwand-float-spin3d { 0%{transform:translate(-50%,-29.3%) rotate(0deg) translateX(38px) rotate(0deg)} 100%{transform:translate(-50%,-29.3%) rotate(360deg) translateX(38px) rotate(-360deg)} }
   @keyframes gwand-float-orbit3d { 0%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateY(0deg) rotateX(8deg)} 25%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateY(90deg) rotateX(-4deg)} 50%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateY(180deg) rotateX(8deg)} 75%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateY(270deg) rotateX(-4deg)} 100%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateY(360deg) rotateX(8deg)} }
   @keyframes gwand-float-nod3d { 0%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateX(-18deg)} 50%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateX(18deg)} 100%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateX(-18deg)} }
   @keyframes gwand-float-sweep3d { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 30px),-29.3%) perspective(350px) rotateY(-18deg) rotate(-3deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 30px),-29.3%) perspective(350px) rotateY(18deg) rotate(3deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 30px),-29.3%) perspective(350px) rotateY(-18deg) rotate(-3deg)} }
-  @keyframes gwand-float-rock3d { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 20px),-29.3%) rotate(-12deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 20px),-29.3%) rotate(12deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 20px),-29.3%) rotate(-12deg)} }
+  @keyframes gwand-float-rock3d { 0%{transform:translate(-50%,-29.3%) perspective(800px) rotateY(0deg)} 25%{transform:translate(-50%,-35%) perspective(800px) rotateY(-75deg)} 50%{transform:translate(-50%,-29.3%) perspective(800px) rotateY(0deg)} 75%{transform:translate(-50%,-35%) perspective(800px) rotateY(75deg)} 100%{transform:translate(-50%,-29.3%) perspective(800px) rotateY(0deg)} }
   @keyframes gwand-float-tumble3d { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 14px),-29.3%) perspective(300px) rotateX(-14deg) rotate(-10deg)} 25%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateX(14deg) rotate(0deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 14px),-29.3%) perspective(300px) rotateX(-14deg) rotate(10deg)} 75%{transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(300px) rotateX(14deg) rotate(0deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 14px),-29.3%) perspective(300px) rotateX(-14deg) rotate(-10deg)} }
   @keyframes gwand-float-wobble3d { 0%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 10px),-29.3%) perspective(300px) rotateX(8deg) rotateY(-12deg)} 25%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 10px),-29.3%) perspective(300px) rotateX(-6deg) rotateY(8deg)} 50%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 10px),-29.3%) perspective(300px) rotateX(8deg) rotateY(12deg)} 75%{transform-origin:52.4% 70%;transform:translate(calc(-50% - 10px),-29.3%) perspective(300px) rotateX(-6deg) rotateY(-8deg)} 100%{transform-origin:52.4% 70%;transform:translate(calc(-50% + 10px),-29.3%) perspective(300px) rotateX(8deg) rotateY(-12deg)} }
   /* 3D Tilt + Nod — first tilts side-to-side (rotateY), pauses at center, then nods up/down (rotateX) */
@@ -1722,6 +1745,18 @@ const GWAND_KF = `
     76%  {transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateY(0deg) rotateX(18deg)}
     88%  {transform-origin:52.4% 70%;transform:translate(-50%,-29.3%) perspective(350px) rotateY(0deg) rotateX(0deg)}
     100% {transform-origin:52.4% 70%;transform:translate(calc(-50% + 25px),-29.3%) perspective(280px) rotateY(-35deg) rotateX(0deg)}
+  }
+  /* Flipped variant — scan window pointing down; Y offset corrected to -70.7% */
+  @keyframes gwand-float-tiltnod3d-flip {
+    0%   {transform-origin:52.4% 70%;transform:translate(calc(-50% + 25px),-70.7%) perspective(280px) rotateY(-35deg) rotateX(0deg)}
+    14%  {transform-origin:52.4% 70%;transform:translate(calc(-50% - 25px),-70.7%) perspective(280px) rotateY(35deg) rotateX(0deg)}
+    28%  {transform-origin:52.4% 70%;transform:translate(calc(-50% + 25px),-70.7%) perspective(280px) rotateY(-35deg) rotateX(0deg)}
+    38%  {transform-origin:52.4% 70%;transform:translate(-50%,-70.7%) perspective(350px) rotateY(0deg) rotateX(0deg)}
+    44%  {transform-origin:52.4% 70%;transform:translate(-50%,-70.7%) perspective(350px) rotateY(0deg) rotateX(0deg)}
+    62%  {transform-origin:52.4% 70%;transform:translate(-50%,-70.7%) perspective(350px) rotateY(0deg) rotateX(-18deg)}
+    76%  {transform-origin:52.4% 70%;transform:translate(-50%,-70.7%) perspective(350px) rotateY(0deg) rotateX(18deg)}
+    88%  {transform-origin:52.4% 70%;transform:translate(-50%,-70.7%) perspective(350px) rotateY(0deg) rotateX(0deg)}
+    100% {transform-origin:52.4% 70%;transform:translate(calc(-50% + 25px),-70.7%) perspective(280px) rotateY(-35deg) rotateX(0deg)}
   }
 `;
 
@@ -1750,12 +1785,12 @@ const GWAND_ANIM: Record<string, string> = {
   'fagwand-roll':'gwand-float-roll 3s ease-in-out infinite',
   'fagwand-pitch':'gwand-float-pitch 3s ease-in-out infinite',
   'fagwand-yaw': 'gwand-float-yaw 3s ease-in-out infinite',
-  'fagwand-tilt3d': 'gwand-float-tilt3d 3.2s ease-in-out infinite',
+  'fagwand-tilt3d': 'gwand-combined 8s ease-in-out infinite',
   'fagwand-spin3d': 'gwand-float-spin3d 4s linear infinite',
   'fagwand-orbit3d': 'gwand-float-orbit3d 5s linear infinite',
   'fagwand-nod3d': 'gwand-float-nod3d 3s ease-in-out infinite',
   'fagwand-sweep3d': 'gwand-float-sweep3d 3s ease-in-out infinite',
-  'fagwand-rock3d': 'gwand-float-rock3d 2.8s ease-in-out infinite',
+  'fagwand-rock3d': 'gwand-combined 8s ease-in-out infinite',
   'fagwand-tumble3d': 'gwand-float-tumble3d 4s ease-in-out infinite',
   'fagwand-wobble3d': 'gwand-float-wobble3d 3.5s ease-in-out infinite',
   'fagwand-tiltnod3d': 'gwand-float-tiltnod3d 8s ease-in-out infinite',
@@ -1781,14 +1816,14 @@ const GWAND_LABELS: Record<string, string> = {
 };
 
 /** Just the center rectangle from the wand SVG — same viewBox so it aligns perfectly with the full wand */
-function WandScreenRect({ strokeColor, opacity, dashed, ghost }: { strokeColor: string; opacity: number; dashed?: boolean; ghost?: boolean }) {
+function WandScreenRect({ strokeColor, opacity, dashed, ghost, flipY }: { strokeColor: string; opacity: number; dashed?: boolean; ghost?: boolean; flipY?: boolean }) {
   return (
-    <svg width="100%" height="100%" viewBox="0 0 251 561" fill="none" preserveAspectRatio="xMidYMid meet" style={{ opacity, filter: ghost ? 'drop-shadow(0 0 8px rgba(0,154,206,0.4))' : undefined }}>
+    <svg width="100%" height="100%" viewBox="0 0 251 561" fill="none" preserveAspectRatio="xMidYMid meet" style={{ opacity, filter: ghost ? 'drop-shadow(0 0 8px rgba(255,255,255,0.35))' : undefined, transform: flipY ? 'scaleY(-1)' : undefined }}>
       <rect
         x="49.7235" y="30.7254" width="163.516" height="267.077"
         stroke={strokeColor} strokeWidth={ghost ? '3.5' : '2.72527'}
         strokeDasharray={dashed ? '10 6' : undefined}
-        fill={ghost ? 'rgba(0,154,206,0.06)' : 'none'}
+        fill={ghost ? 'rgba(255,255,255,0.05)' : 'none'}
         rx="4"
       />
     </svg>
@@ -2000,10 +2035,10 @@ function _GWandArrows_UNUSED({ mode }: { mode: string }) {
  * Values are taken from the ghost-wand keyframes (0% = A extreme, 50% = D extreme).
  * When dir=0 returns null → use the default transform.
  */
-function keyDirStyle(mode: string, dir: -1 | 0 | 1): React.CSSProperties | null {
+function keyDirStyle(mode: string, dir: -1 | 0 | 1, flipY = false): React.CSSProperties | null {
   if (dir === 0) return null;
-  const BASE = 'translate(-50%,-29.3%)';
-  const ORIGIN = '52.4% 29.3%';
+  const BASE = flipY ? 'translate(-50%,-70.7%)' : 'translate(-50%,-29.3%)';
+  const ORIGIN = flipY ? '52.4% 70.7%' : '52.4% 29.3%';
   const suffix = mode.replace(/^[a-z]+-/, ''); // fagwand-lr → lr, rot-tilt → tilt
 
   if (suffix === 'lr') {
@@ -2084,32 +2119,55 @@ function GhostWandOverlay({ mode, g, f, showArrows: showArrowsProp = true, ghost
 }) {
   const { ghostMain, syncMain, hideMain, keyDir } = useContext(GhostMainContext);
   const globalShowArrows = useContext(ShowArrowsContext);
-  const pauseAnim = useContext(PauseAnimContext);
-  const showArrows = showArrowsProp && globalShowArrows;
+  const pausedByApp = useContext(PauseAnimContext);
+  const feedbackMode = useContext(FeedbackModeContext);
+  const wandFlags = useWandFlags();
+  // Picker → Wand panel → "Keep animating": test every animation even when guided scan is off or the wand is moving
+  const pauseAnim = pausedByApp && !wandFlags.force;
+  const showArrows = showArrowsProp && (globalShowArrows || wandFlags.force);
+  const arrowsVisible = showArrows && wandFlags.arrows;
+  // Real 3D wand (picker → Wand panel) — only for the tilt / rock modes that have a matching 3D animation
+  const wand3d = wandFlags.wand3d && (mode === 'fagwand-tilt3d' || mode === 'fagwand-rock3d');
   const pct = Math.round(g.coveragePercent * 100);
   const isScanning = g.phase === 'scanning';
-  const ghostAnim = GWAND_ANIM[mode] ?? 'none';
+  const flipY = mode === 'fagwand-tiltnod3d' || mode === 'fagwand-tilt3d' || mode === 'fagwand-rock3d';
+  const ghostAnimBase = (mode === 'fagwand-tiltnod3d' ? 'gwand-float-tiltnod3d-flip 8s ease-in-out infinite' : GWAND_ANIM[mode]) ?? 'none';
 
-  const wandColor = f ? '#16A34A' : isScanning ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.8)';
+  const [animReady, setAnimReady] = useState(false);
+  useEffect(() => {
+    setAnimReady(false);
+    const t = setTimeout(() => setAnimReady(true), 150);
+    return () => clearTimeout(t);
+  }, [mode]);
 
-  const wandW = 'clamp(140px, 14vw, 200px)';
-  const wandH = 'clamp(310px, 31vw, 450px)';
+  const ghostAnim = (animReady || mode.startsWith('fagwand-')) ? ghostAnimBase : 'none';
+
+  const wandColor = f ? '#16A34A' : feedbackMode ? '#009ACE' : 'rgba(255,255,255,0.95)';
+
+  const wandW = 'clamp(200px, 18vw, 260px)';
+  const wandH = 'clamp(440px, 40vw, 580px)';
 
   // Style overrides when A/D key is held — mirrors the ghost keyframe extremes
-  const keyOverride = keyDirStyle(mode, keyDir);
+  const keyOverride = keyDirStyle(mode, keyDir, flipY);
 
   return (
-    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', fontFamily: font.family }}>
+    <div data-wand-clip style={{ position: 'absolute', inset: 0, pointerEvents: 'none', fontFamily: font.family }}>
       <style>{KF + DOF_KF + WAND_KF + GWAND_KF}</style>
       {!hideTopBar && <TopBar guidance={g} pct={pct} />}
 
+      {/* Scale wrapper — grows wand when Live Feedback mode is active */}
+      <div style={{
+        position: 'absolute', inset: 0, pointerEvents: 'none',
+        ...({}),
+      }}>
       {/* Single wrapper shifted by the pre-smoothed wand offset */}
       <div style={{
         position: 'absolute', inset: 0, pointerEvents: 'none',
-        transform: `translate(${wandOffset.x}px, ${wandOffset.y}px)`,
+        transform: `translate(calc(${wandOffset.x}px + var(--wand-dx, 0px)), calc(${wandOffset.y}px + var(--wand-dy, 0px))) scale(var(--wand-scale, 1))`,
+        transformOrigin: '50% 50%',
       }}>
-        {/* Ghost — hidden when arrows are active or animation is paused (idle scan-assist state) */}
-        {!showArrows && !pauseAnim && (
+        {/* Ghost — hidden when arrows are active, animation is paused, or feedback mode (main wand handles it) */}
+        {!showArrows && !pauseAnim && !feedbackMode && !wand3d && (
           <div style={{
             position: 'absolute', top: '50%', left: '50%',
             width: wandW, height: wandH,
@@ -2117,35 +2175,39 @@ function GhostWandOverlay({ mode, g, f, showArrows: showArrowsProp = true, ghost
             animation: ghostAnim,
           }}>
             {ghostFull
-              ? <WandSilhouette strokeColor="rgba(0,154,206,0.6)" opacity={1} dashed ghost />
-              : <WandScreenRect strokeColor="rgba(0,154,206,0.6)" opacity={1} dashed ghost />
+              ? <WandSilhouette strokeColor={feedbackMode ? '#009ACE' : 'rgba(255,255,255,1)'} opacity={1} dashed ghost flipY={flipY} />
+              : <WandScreenRect strokeColor={feedbackMode ? '#009ACE' : 'rgba(255,255,255,1)'} opacity={1} dashed ghost flipY={flipY} />
             }
           </div>
         )}
 
         {/* Main wand silhouette + arrows — A/D keys snap it to the ghost animation extremes */}
-        <div style={{
+        <div id="fagwand-main" style={{
           position: 'absolute', top: '50%', left: '50%',
           width: wandW, height: wandH,
-          transform: 'translate(-50%,-29.3%)',
+          transform: `translate(-50%,${flipY ? '-70.7%' : '-29.3%'})`,
           pointerEvents: 'none',
           transformStyle: 'preserve-3d',
-          animation: syncMain ? ghostAnim : 'none',
+          animation: feedbackMode && !wand3d ? ghostAnim : 'none', // the 3D wand animates itself
           transition: 'transform 0.3s cubic-bezier(0.4,0,0.2,1), transform-origin 0s',
           ...(keyOverride ?? {}),
         }}>
-          {!hideMain && (
+          {!hideMain && wand3d && <Wand3D flipY={flipY} arrows={arrowsVisible} animate={!pauseAnim} />}
+          {!hideMain && !wand3d && (
             <WandSilhouette
-              strokeColor={ghostMain ? 'rgba(0,154,206,0.5)' : wandColor}
+              strokeColor={ghostMain ? 'rgba(255,255,255,1)' : wandColor}
               opacity={1}
               dashed={ghostMain}
               ghost={ghostMain}
+              flipY={flipY}
+              fillColor={undefined}
             />
           )}
 
           {/* 3D Arrows — rendered in a small transparent R3F Canvas that moves with the wand */}
-          {showArrows && <WandArrowCanvas mode={mode as GuidanceMode} />}
+          {arrowsVisible && !wand3d && <WandArrowCanvas mode={mode as GuidanceMode} />}
         </div>
+      </div>
       </div>
     </div>
   );
@@ -2460,15 +2522,17 @@ function SmartNavOverlay({ guidance, containerSize, pointerNDC, wandOffset = { x
 
 // ─── Main dispatcher ───────────────────────────────────────────────────────────
 
-export default function GuidanceOverlay({ showArrows = true, ghostMain = false, syncMain = false, hideMain = false, keyDir = 0, pauseAnimation = false, ...rest }: GuidanceOverlayProps) {
+export default function GuidanceOverlay({ showArrows = true, ghostMain = false, syncMain = false, hideMain = false, keyDir = 0, pauseAnimation = false, feedbackMode = false, ...rest }: GuidanceOverlayProps) {
   return (
-    <ShowArrowsContext.Provider value={showArrows}>
-      <GhostMainContext.Provider value={{ ghostMain, syncMain, hideMain, keyDir }}>
-        <PauseAnimContext.Provider value={pauseAnimation}>
-          <GuidanceOverlayInner {...rest} />
-        </PauseAnimContext.Provider>
-      </GhostMainContext.Provider>
-    </ShowArrowsContext.Provider>
+    <FeedbackModeContext.Provider value={feedbackMode}>
+      <ShowArrowsContext.Provider value={showArrows}>
+        <GhostMainContext.Provider value={{ ghostMain, syncMain, hideMain, keyDir }}>
+          <PauseAnimContext.Provider value={pauseAnimation}>
+            <GuidanceOverlayInner {...rest} />
+          </PauseAnimContext.Provider>
+        </GhostMainContext.Provider>
+      </ShowArrowsContext.Provider>
+    </FeedbackModeContext.Provider>
   );
 }
 

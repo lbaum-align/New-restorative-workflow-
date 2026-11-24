@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import CollapseButton from "../imports/CollapseButton";
 import IconsMonochrome from "../imports/IconsMonochrome";
@@ -13,14 +13,22 @@ import TrimToolPanel from "./TrimToolPanel";
 import MarginLinePanel from "./MarginLinePanel";
 import OcclusogramPanel from "./OcclusogramPanel";
 import PrepQcPanel from "./PrepQcPanel";
+import imgErrorBadge from "../assets/icon-error-badge.svg";
 
 interface ToolbarViewProps {
   onActiveToolChange?: (toolId: number | null) => void;
   onMonochromeChange?: (active: boolean) => void;
   isDentures?: boolean;
+  /** Prep QC can't run on this case: the button dims, carries a red badge and reports presses instead of opening */
+  prepQcDisabled?: boolean;
+  onDisabledToolClick?: (toolId: number) => void;
+  /** Reports the toolbar box (not the panels under it) so overlays can avoid it */
+  onToolbarSizeChange?: (size: { width: number; height: number }) => void;
+  /** Smaller expanded labels, to test whether a narrower toolbar clears the top-center overlays */
+  smallLabels?: boolean;
 }
 
-export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures = false }: ToolbarViewProps = {}) {
+export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures = false, prepQcDisabled = false, onDisabledToolClick, onToolbarSizeChange, smallLabels = false }: ToolbarViewProps = {}) {
   const [selectedTool, setSelectedTool] = useState(-1);
   const [isMonochromeActive, setIsMonochromeActive] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(true);
@@ -32,16 +40,32 @@ export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures
   const [isPrepQcBannerVisible, setIsPrepQcBannerVisible] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el || !onToolbarSizeChange) return;
+    const observer = new ResizeObserver(() => onToolbarSizeChange({ width: el.offsetWidth, height: el.offsetHeight }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onToolbarSizeChange]);
+
+  const isToolDisabled = (toolId: number) => toolId === 4 && prepQcDisabled;
+
   const tools = [
-    { id: 0, component: IconsMonochrome, label: "Monochrome" },
-    { id: 1, component: IconsIocNiri, label: "IOC.Niri" },
-    { id: 2, component: IconsOccusgram, label: "Occlusgram" },
-    { id: 3, component: IconsMarginLine, label: "Margin line" },
-    { id: 4, component: IconsPrepQc, label: "Prep QC" },
-    { id: 5, component: IconsTrim, label: "Trim" },
+    // French labels show while Prep QC is unavailable, to test how longer, translated labels behave
+    { id: 0, component: IconsMonochrome, label: "Monochrome", labelFr: "Couleur de numérisation" },
+    { id: 1, component: IconsIocNiri, label: "IOC.Niri", labelFr: "Outil de révision" },
+    { id: 2, component: IconsOccusgram, label: "Occlusgram", labelFr: "Occlusogramme" },
+    { id: 3, component: IconsMarginLine, label: "Margin line", labelFr: "Ligne de marge" },
+    { id: 4, component: IconsPrepQc, label: "Prep QC", labelFr: "Réduction de la préparation" },
+    { id: 5, component: IconsTrim, label: "Trim", labelFr: "Gomme" },
   ].filter(tool => !(isDentures && (tool.id === 3 || tool.id === 4)));
 
   const handleToolClick = (toolId: number) => {
+    if (isToolDisabled(toolId)) {
+      onDisabledToolClick?.(toolId);
+      return;
+    }
+
     // Monochrome (0) is an independent toggle — does not affect other tools
     if (toolId === 0) {
       const next = !isMonochromeActive;
@@ -108,7 +132,8 @@ export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures
       >
         {/* Tool Buttons with/without Labels */}
         <motion.div
-          className={`flex ${isCollapsed ? 'gap-2' : 'gap-4'} items-center pr-2`}
+          // Top-aligned so every icon stays on the same line when labels wrap to two lines
+          className={`flex ${isCollapsed ? 'gap-2' : 'gap-4'} items-start pr-2`}
           layout
           transition={{
             duration: 0.25,
@@ -118,10 +143,11 @@ export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures
           {tools.map((tool, index) => {
             const ToolComponent = tool.component;
             const isSelected = isButtonActive(tool.id);
+            const isDisabled = isToolDisabled(tool.id);
             return (
               <motion.div
                 key={tool.id}
-                className="flex flex-col items-center justify-center"
+                className="flex flex-col items-center justify-start"
                 layout
                 initial={false}
                 transition={{
@@ -131,21 +157,26 @@ export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures
               >
                 <button
                   onClick={() => handleToolClick(tool.id)}
-                  className={`w-[60px] h-[60px] rounded-[10px] flex items-center justify-center transition-all duration-150 ${
-                    isSelected ? 'bg-[#dff5fc] border border-[#00adef]' : 'bg-white hover:bg-gray-50'
-                  } active:scale-95 active:shadow-inner`}
+                  aria-disabled={isDisabled || undefined}
+                  className={`relative w-[60px] h-[60px] rounded-[10px] flex items-center justify-center transition-all duration-150 ${
+                    isSelected ? 'bg-[#dff5fc] border border-[#00adef]' : isDisabled ? 'bg-white' : 'bg-white hover:bg-gray-50'
+                  } ${isDisabled ? '' : 'active:scale-95 active:shadow-inner'}`}
                 >
                   {/* Inner 48x48 container for icon */}
-                  <div className="w-[48px] h-[48px] flex items-center justify-center overflow-hidden relative">
+                  <div className="w-[48px] h-[48px] flex items-center justify-center overflow-hidden relative" style={isDisabled ? { opacity: 0.4 } : undefined}>
                     <ToolComponent className="relative size-[48px]" />
                   </div>
+                  {/* Unavailable: red error badge over the icon's bottom-right corner */}
+                  {isDisabled && (
+                    <img src={imgErrorBadge} alt="Unavailable" width={23} height={23} className="absolute bottom-[4px] right-[4px] pointer-events-none" />
+                  )}
                 </button>
                 <AnimatePresence mode="wait">
                   {!isCollapsed && (
                     <motion.p 
                       key="label"
-                      className={`text-[16px] leading-[20px] tracking-[-0.1504px] mt-1 transition-colors ${
-                        isSelected ? 'text-[#408DC1]' : 'text-black'
+                      className={`${smallLabels ? 'text-[14px] leading-[18px]' : 'text-[16px] leading-[20px]'} tracking-[-0.1504px] mt-1 text-center max-w-[130px] transition-colors ${
+                        isSelected ? 'text-[#408DC1]' : isDisabled ? 'text-black/40' : 'text-black'
                       }`}
                       initial={{ 
                         opacity: 0, 
@@ -164,7 +195,7 @@ export function ToolbarView({ onActiveToolChange, onMonochromeChange, isDentures
                         ease: [0, 0, 1, 1]
                       }}
                     >
-                      {tool.label}
+                      {prepQcDisabled ? tool.labelFr : tool.label}
                     </motion.p>
                   )}
                 </AnimatePresence>

@@ -190,9 +190,11 @@ interface HeaderProps {
   onCanvasBgChange?: (color: string) => void;
   scanAssistEnabled?: boolean;
   onScanAssistEnabledChange?: (v: boolean) => void;
+  uiVariant?: 'legacy' | 'facelift';
+  onToggleUiVariant?: () => void;
 }
 
-export default function Header({ activeSteps = { scan: true }, onStepToggle, onNavigateToRx, onNavigateToScan, onNavigateToView, onNavigateToSummary, canvasBg, onCanvasBgChange, scanAssistEnabled, onScanAssistEnabledChange }: HeaderProps) {
+export default function Header({ activeSteps = { scan: true }, onStepToggle, onNavigateToRx, onNavigateToScan, onNavigateToView, onNavigateToSummary, canvasBg, onCanvasBgChange, scanAssistEnabled, onScanAssistEnabledChange, uiVariant, onToggleUiVariant }: HeaderProps) {
   const [showSettings, setShowSettings] = useState(false);
   return (
     <div className="bg-white flex flex-col items-start relative w-full shrink-0 shadow-[0px_1px_2px_0px_rgba(0,0,0,0.1),0px_2px_8px_0px_rgba(0,0,0,0.15)] sticky top-0 z-[250]">
@@ -264,6 +266,20 @@ export default function Header({ activeSteps = { scan: true }, onStepToggle, onN
 
         {/* Right Icons */}
         <div className="absolute right-[17px] top-1/2 -translate-y-1/2 flex gap-[24px] items-center">
+          {onToggleUiVariant && (
+            <button
+              onClick={onToggleUiVariant}
+              className="flex items-center gap-[6px] px-[10px] py-[5px] rounded-[8px] text-[12px] font-medium transition-colors"
+              style={{
+                fontFamily: "'Roboto', sans-serif",
+                background: uiVariant === 'facelift' ? '#009ACE' : '#f0f0f0',
+                color: uiVariant === 'facelift' ? 'white' : '#3e3d40',
+              }}
+              title="Toggle UI variant"
+            >
+              {uiVariant === 'facelift' ? 'Facelift' : 'Legacy'}
+            </button>
+          )}
           <button className="transition-opacity hover:opacity-80">
             <BatteryIcon />
           </button>

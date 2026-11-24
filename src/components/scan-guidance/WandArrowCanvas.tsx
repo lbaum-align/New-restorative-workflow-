@@ -1,4 +1,5 @@
 import type { GuidanceMode } from './types';
+import GlassArrowsCanvas from './GlassArrowsCanvas';
 
 interface WandArrowCanvasProps {
   mode: GuidanceMode;
@@ -42,12 +43,12 @@ function RailGuide({ variant }: { variant: string }) {
   if (variant === 'pitch')   return <PitchRails />;
   if (variant === 'yaw')     return <YawRails />;
   if (variant === 'tilt')    return <TiltRails />;
-  if (variant === 'tilt3d')  return <TiltRails />;
+  if (variant === 'tilt3d')  return <GlassArrowsCanvas variant="tilt3d" />;
   if (variant === 'spin3d')  return <CircularRails />;
   if (variant === 'orbit3d') return <CircularRails />;
   if (variant === 'nod3d')   return <PitchRails />;
   if (variant === 'sweep3d') return <YawRails />;
-  if (variant === 'rock3d')  return <CircularRails />;
+  if (variant === 'rock3d')  return <GlassArrowsCanvas variant="rock3d" />;
   if (variant === 'tumble3d') return <TiltRails />;
   if (variant === 'wobble3d') return <WobbleRails />;
   if (variant === 'tiltnod3d') return <><TiltRails /><PitchRails /></>;

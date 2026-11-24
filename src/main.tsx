@@ -5,3 +5,8 @@
 
   createRoot(document.getElementById("root")!).render(<App />);
   
+if (import.meta.env.DEV) {
+  import("./dev/element-picker").then((m) =>
+    m.installElementPicker({ rootPrefix: "/Users/lbaum/Documents/New-restorative-workflow-" }),
+  );
+}

@@ -1,0 +1,10 @@
+{
+  "description": "This interactive web application allows users to select and visualize dental components, enabling precise adjustments for orthodontic treatments.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

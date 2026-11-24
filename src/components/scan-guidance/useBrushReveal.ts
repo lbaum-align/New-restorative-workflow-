@@ -108,5 +108,52 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
     data.attr.needsUpdate = true;
   }, [data]);
 
-  return { paintAtLocal, getCoverage, getRegionCoverage, reset };
+  const fillAll = useCallback(() => {
+    if (!data) return;
+    data.reveal.fill(1);
+    data.coveredPerRegion.set(data.totalPerRegion);
+    data.globalCovered = data.count;
+    data.attr.needsUpdate = true;
+  }, [data]);
+
+  const getSnapshot = useCallback((): Float32Array | null => {
+    if (!data) return null;
+    return data.reveal.slice();
+  }, [data]);
+
+  const restoreFromSnapshot = useCallback((snap: Float32Array) => {
+    if (!data || snap.length !== data.count) return;
+    data.reveal.set(snap);
+    data.coveredPerRegion.fill(0);
+    let covered = 0;
+    for (let i = 0; i < data.count; i++) {
+      if (data.reveal[i] >= 0.5) {
+        data.coveredPerRegion[data.regionIdx[i]]++;
+        covered++;
+      }
+    }
+    data.globalCovered = covered;
+    data.attr.needsUpdate = true;
+  }, [data]);
+
+  /** Returns a snapshot with `fractionFilled` of vertices filled, spatially sorted
+   *  by angle from the arch centroid so each step removes a natural-looking chunk. */
+  const generateSegmentSnapshot = useCallback((fractionFilled: number): Float32Array | null => {
+    if (!data) return null;
+    const { count, posArray } = data;
+    let cx = 0, cz = 0;
+    for (let i = 0; i < count; i++) { cx += posArray[i * 3]; cz += posArray[i * 3 + 2]; }
+    cx /= count; cz /= count;
+    const indices = Array.from({ length: count }, (_, i) => i);
+    indices.sort((a, b) =>
+      Math.atan2(posArray[a * 3 + 2] - cz, posArray[a * 3] - cx) -
+      Math.atan2(posArray[b * 3 + 2] - cz, posArray[b * 3] - cx)
+    );
+    const snap = new Float32Array(count);
+    const filled = Math.round(fractionFilled * count);
+    for (let i = 0; i < filled; i++) snap[indices[i]] = 1.0;
+    return snap;
+  }, [data]);
+
+  return { paintAtLocal, getCoverage, getRegionCoverage, reset, fillAll, getSnapshot, restoreFromSnapshot, generateSegmentSnapshot };
 }

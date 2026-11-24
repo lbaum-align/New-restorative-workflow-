@@ -44,7 +44,15 @@ const SCALE = 0.035;
 // Upper arch flipped 180° (crowns down) to match the scan-guidance orientation.
 // Equivalent to rolling the old [0.6π, 0, π] 180° about the view axis.
 const UPPER_ROT: [number, number, number] = [-Math.PI * 0.6, 0, 0];
-const LOWER_ROT: [number, number, number] = [Math.PI * 0.6, Math.PI, Math.PI];
+// Combined both-arches model keeps its original orientation.
+const BOTH_ROT: [number, number, number] = [Math.PI * 0.6, Math.PI, Math.PI];
+// Lower arch: the original orientation rolled 180° about the view axis (upside down), same as the upper arch above.
+const LOWER_ROT: [number, number, number] = (() => {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...BOTH_ROT, 'XYZ'));
+  q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI));
+  const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+  return [e.x, e.y, e.z];
+})();
 
 export const DEFAULT_BOTH_UPPER_POS: [number, number, number] = [-0.35, -0.10, 0.75];
 export const DEFAULT_BOTH_LOWER_POS: [number, number, number] = [0.25, 0.00, -0.40];
@@ -138,12 +146,12 @@ export default function JawModelScene({
       <group ref={setModelGroup}>
         {/* Both arches — single combined model shown only in both-view */}
         <Suspense fallback={null}>
-          <JawMesh url={jawModels.both_arches} opacity={1} visible={isBoth} rotation={LOWER_ROT} scale={SCALE} monochrome={monochrome} />
+          <JawMesh url={jawModels.both_arches} opacity={1} visible={isBoth} rotation={BOTH_ROT} scale={SCALE} monochrome={monochrome} />
           {/* Heatmap overlay for both-arches model */}
           {heatmapMode !== 'none' && isBoth && (
             <FullJawHeatmap
               url={jawModels.both_arches}
-              rotation={LOWER_ROT}
+              rotation={BOTH_ROT}
               scale={SCALE}
               active={true}
               mode={heatmapMode === 'occlusgram' ? 'occlusgram' : 'prep-reduction'}

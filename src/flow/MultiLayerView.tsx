@@ -3,11 +3,19 @@ import { Patient } from "../components/PatientList";
 import Header from "../components/Header";
 import { MultiLayerOption2 } from "../components/MultiLayerOption2";
 import { ToolbarView } from "../components/ToolbarView";
+import FaceliftHeader from "../components/facelift/FaceliftHeader";
+import MultiLayerPanelFacelift from "../components/facelift/MultiLayerPanelFacelift";
+import ToolbarViewFacelift from "../components/facelift/ToolbarViewFacelift";
+import PrepQcToast from "../components/PrepQcToast";
+import ToolHintToast from "../components/ToolHintToast";
+import FloatingColorPicker from "../components/FloatingColorPicker";
+import { motion, AnimatePresence } from "motion/react";
 import ScanProgressBar from "../imports/ScanProgressBar";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
 import JawModelScene, { DEFAULT_BOTH_UPPER_POS, DEFAULT_BOTH_LOWER_POS } from "../components/jaw-viewer/JawModelScene";
+import { PickRegistrar } from '../dev/PickRegistrar';
 
 interface ScannedLayer {
   id: string;
@@ -34,9 +42,11 @@ interface MultiLayerViewProps {
   /** Custom canvas background color (default: #E0EDF4) */
   canvasBg?: string;
   onCanvasBgChange?: (color: string) => void;
+  uiVariant?: 'legacy' | 'facelift';
+  onToggleUiVariant?: () => void;
 }
 
-export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMultiLayer, onNavigateToView, onNavigateToSummary, onNavigateToRx, scannedLayers, scanType, selectedBiteOptions, canvasBg = '#E0EDF4', onCanvasBgChange }: MultiLayerViewProps) {
+export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMultiLayer, onNavigateToView, onNavigateToSummary, onNavigateToRx, scannedLayers, scanType, selectedBiteOptions, canvasBg = '#E0EDF4', onCanvasBgChange, uiVariant = 'legacy', onToggleUiVariant }: MultiLayerViewProps) {
   // Determine if this is a crown workflow
   const isCrownWorkflow = scanType === 'crown';
   const isImplantWorkflow = scanType === 'implantPlanning';
@@ -100,6 +110,7 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
   
   // Track active tool from toolbar (1=Review, 2=Occlusogram, 3=Margin Line, 4=Prep QC, 5=Trim)
   const [activeTool, setActiveTool] = useState<number | null>(null);
+  const [isToolbarCollapsed, setIsToolbarCollapsed] = useState(false);
   // Monochrome is independent of the active tool — can stack with occlusogram or be solo
   const [isMonochromeActive, setIsMonochromeActive] = useState(false);
   
@@ -110,6 +121,101 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
   const isPrepQCActive = activeTool === 4;
 
   const prepQCVariant = 1 as const;
+
+  // ── Prep QC unavailable (legacy UI) — testing how its toast sits next to an expanded toolbar ──
+  // 0 = today: fixed at top center, and the expanded toolbar simply covers it
+  // 5 = flex top + hug: half the overlap is taken by sliding left, half by narrowing from the right
+  // 4 = 14px toolbar labels; the toast and bar stay fixed at top center like today, relying on the narrower toolbar
+  // 1 = top center; slides left to stay clear of the toolbar as it expands, narrowing only at the left edge
+  // 2 = top center over the full width, dropping below the toolbar whenever the two would overlap
+  // 3 = top center; the left edge stays put and the toast narrows from the right, wrapping its text, as the toolbar reaches it
+  // 6 = 24px rules: keeps 24px from the toolbar by sliding left, stops at a set left x, then hugs (wraps) in place
+  const [prepQcDisabled, setPrepQcDisabled] = useState(true);
+  const [prepQcToastOption, setPrepQcToastOption] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6>(6);
+  const [isPrepQcToastVisible, setIsPrepQcToastVisible] = useState(false);
+  const [toolbarSize, setToolbarSize] = useState({ width: 0, height: 0 });
+  const [canvasWidth, setCanvasWidth] = useState(0);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [showPlacementGuides, setShowPlacementGuides] = useState(false);
+  // H hides the prototype panels (Prep QC options, jaw position, guides) to show the screen clean
+  const [hideOptionPanels, setHideOptionPanels] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'h' && !e.repeat) setHideOptionPanels(v => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // Left stop for option 6 — tunable from the options panel, capped at x 500px
+  const LEFT_STOP_MAX = 500;
+  const [leftStopX, setLeftStopX] = useState(LEFT_STOP_MAX);
+  const prepQcToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The Figma toast's natural width; it wraps to two lines when squeezed narrower
+  const PREP_QC_TOAST_WIDTH = 594;
+  const POST_PROCESSING_BAR_WIDTH = 264;
+  // The toast and the post-processing bar are tested one at a time: showing one clears the other
+  const showPrepQcToast = useCallback(() => {
+    setIsPostProcessing(false);
+    setPostProcessingProgress(0);
+    setIsPrepQcToastVisible(true);
+    if (prepQcToastTimer.current) clearTimeout(prepQcToastTimer.current);
+    prepQcToastTimer.current = setTimeout(() => setIsPrepQcToastVisible(false), 5000);
+  }, []);
+  useEffect(() => () => { if (prepQcToastTimer.current) clearTimeout(prepQcToastTimer.current); }, []);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setCanvasWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // ── Option 6 placement rules ──
+  // EDGE: the canvas inset the toolbar and left panel sit at (top-4 / left-4 / right-4)
+  // GAP: the space always kept between the overlay and its neighbours
+  const EDGE = 16;
+  const GAP = 24;
+  // The overlay's right edge may reach this x: 24px short of the toolbar's left edge
+  const pushRightLimit = canvasWidth - EDGE - toolbarSize.width - GAP;
+  // The overlay's left edge may be pushed back to this x and no further
+  const pushLeftStop = leftStopX;
+  /**
+   * Where a top-center overlay sits, given the toolbar's current size, for each option:
+   * 0 = today: fixed at top center whatever the toolbar does — it ends up underneath an expanded toolbar
+   * 5 = 1 and 3 combined: the overlap is split, half absorbed by sliding left and half by narrowing
+   * 4 = same fixed spot as today; only the toolbar labels shrink to 14px
+   * 1 = slides left to stay 16px clear of the toolbar, narrowing only at the left edge
+   * 2 = stays centered and drops below the toolbar once they would overlap
+   * 3 = left edge stays put; the right edge pulls back so the content wraps tighter (min 220px)
+   * 6 = 24px rules: centered while it fits; slides left to keep 24px from the toolbar; stops at the left
+   *     stop x and hugs (wraps) from there — it never moves below the toolbar
+   */
+  const placeTopCenter = (naturalWidth: number, option: 0 | 1 | 2 | 3 | 4 | 5 | 6) => {
+    if (option === 6) {
+      const centeredLeft = (canvasWidth - naturalWidth) / 2;
+      const slidLeft = Math.min(centeredLeft, pushRightLimit - naturalWidth);
+      if (slidLeft >= pushLeftStop) return { left: slidLeft, width: naturalWidth, top: EDGE };
+      return { left: pushLeftStop, width: Math.max(0, pushRightLimit - pushLeftStop), top: EDGE };
+    }
+    const rightLimit = canvasWidth - 16 - toolbarSize.width - 16;
+    const fullWidth = Math.min(naturalWidth, canvasWidth - 32);
+    const centeredLeft = Math.max(16, (canvasWidth - fullWidth) / 2);
+    if (option === 0 || option === 4) return { left: centeredLeft, width: fullWidth, top: 16 };
+    if (option === 1) {
+      const width = Math.max(0, Math.min(naturalWidth, rightLimit - 16));
+      return { left: Math.max(16, Math.min((canvasWidth - width) / 2, rightLimit - width)), width, top: 16 };
+    }
+    if (option === 5) {
+      const overlap = Math.max(0, centeredLeft + fullWidth - rightLimit);
+      const left = Math.max(16, centeredLeft - overlap / 2);
+      return { left, width: Math.max(220, Math.min(fullWidth, rightLimit - left)), top: 16 };
+    }
+    if (option === 2) {
+      const collides = centeredLeft + fullWidth > rightLimit;
+      return { left: centeredLeft, width: fullWidth, top: collides ? 16 + toolbarSize.height + 16 : 16 };
+    }
+    return { left: centeredLeft, width: Math.max(220, Math.min(fullWidth, rightLimit - centeredLeft)), top: 16 };
+  };
   
   // Trim (tool 5) is special - shows layer selection
   const isTrimActive = activeTool === 5;
@@ -222,12 +328,20 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
   // Post-processing progress bar state
   const [postProcessingProgress, setPostProcessingProgress] = useState(0);
   const [isPostProcessing, setIsPostProcessing] = useState(true);
+  // Bumped by "Replay" in the options panel to run post processing again
+  const [postProcessingRun, setPostProcessingRun] = useState(0);
+  const replayPostProcessing = () => {
+    setIsPrepQcToastVisible(false);
+    setPostProcessingProgress(0);
+    setIsPostProcessing(true);
+    setPostProcessingRun(n => n + 1);
+  };
 
   // Simulate post-processing progress
   useEffect(() => {
     if (isPostProcessing) {
-      const duration = 200;
-      const interval = 16;
+      const duration = 10000;
+      const interval = 50;
       const steps = duration / interval;
       const increment = 100 / steps;
       
@@ -245,7 +359,26 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
       
       return () => clearInterval(timer);
     }
-  }, [isPostProcessing]);
+  }, [isPostProcessing, postProcessingRun]);
+
+  // Legacy UI: the post-processing bar follows the selected toast option too (never shown together with the toast)
+  const postProcessingBarPlace = placeTopCenter(POST_PROCESSING_BAR_WIDTH, prepQcToastOption);
+  const prepQcToastPlace = placeTopCenter(PREP_QC_TOAST_WIDTH, prepQcToastOption);
+
+  // Instruction toast while Trim (5) or Margin line (3) is active; it gives way to the bar and the Prep QC toast
+  const toolHint =
+    activeTool === 5 ? { title: 'Select the layer you want to trim', width: 390 } :
+    activeTool === 3 ? { title: 'Tap on tooth 17 to detect the margin line', width: 472 } :
+    null;
+  const isToolHintVisible = !!toolHint && !isPostProcessing && !isPrepQcToastVisible;
+  const toolHintPlace = placeTopCenter(toolHint?.width ?? 390, prepQcToastOption);
+  const OVERLAY_Z = 30;
+  // Spec readout for whichever top overlay is showing
+  const activeOverlay =
+    isPrepQcToastVisible ? { name: 'Prep QC toast', place: prepQcToastPlace, z: 30 } :
+    isPostProcessing ? { name: 'Post processing', place: postProcessingBarPlace, z: 10 } :
+    isToolHintVisible ? { name: activeTool === 5 ? 'Trim toast' : 'Margin line toast', place: toolHintPlace, z: OVERLAY_Z } :
+    null;
 
   // Handle bite click
   const handleBiteClick = useCallback((bite: string) => {
@@ -254,53 +387,79 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
   }, []);
 
   return (
-    <div className="flex flex-col h-screen w-full" style={{ background: canvasBg }}>
-      <Header
-        activeSteps={{ search: true }}
-        onStepToggle={(step) => {
-          if (step === 'email') {
-            onNavigateToSummary?.();
-          } else if (step === 'rx') {
-            onNavigateToRx?.();
-          } else if (step === 'stepIcon') {
-            onNavigateToMultiLayer?.();
-          }
-        }}
-        onNavigateToRx={onNavigateToRx}
-        onNavigateToScan={onNavigateToMultiLayer}
-        onNavigateToView={onNavigateToView}
-        onNavigateToSummary={onNavigateToSummary}
-        canvasBg={canvasBg}
-        onCanvasBgChange={onCanvasBgChange}
-      />
+    <div className="flex flex-col h-screen w-full" style={{ background: uiVariant === 'facelift' ? '#f4f4f4' : canvasBg }}>
+      {uiVariant === 'facelift' ? (
+        <FaceliftHeader
+          activeStep={2}
+          uiVariant={uiVariant}
+          onToggleUiVariant={onToggleUiVariant}
+          onNavigateToRx={onNavigateToRx}
+          onNavigateToScan={onNavigateToMultiLayer}
+          onNavigateToView={onNavigateToView}
+          onNavigateToSummary={onNavigateToSummary}
+          canvasBg={canvasBg}
+          onCanvasBgChange={onCanvasBgChange}
+        />
+      ) : (
+        <Header
+          activeSteps={{ search: true }}
+          onStepToggle={(step) => {
+            if (step === 'email') {
+              onNavigateToSummary?.();
+            } else if (step === 'rx') {
+              onNavigateToRx?.();
+            } else if (step === 'stepIcon') {
+              onNavigateToMultiLayer?.();
+            }
+          }}
+          onNavigateToRx={onNavigateToRx}
+          onNavigateToScan={onNavigateToMultiLayer}
+          onNavigateToView={onNavigateToView}
+          onNavigateToSummary={onNavigateToSummary}
+          canvasBg={canvasBg}
+          onCanvasBgChange={onCanvasBgChange}
+          uiVariant={uiVariant}
+          onToggleUiVariant={onToggleUiVariant}
+        />
+      )}
 
       {/* Main content area */}
-      <div className="flex-1 relative p-6" style={{ background: canvasBg }}>
+      <div ref={canvasRef} className="flex-1 relative p-6" style={{ background: uiVariant === 'facelift' ? '#f4f4f4' : canvasBg }}>
         {/* Multi Layer Panel - Top Left, next to toolbar */}
         <div className="absolute top-4 left-4 z-10">
-          <MultiLayerOption2
-            onViewChange={setSelectedView}
-            onSliderChange={setOpacityValues}
-            onLayerStatesChange={setLayerStates}
-            scannedLayers={effectiveLayers}
-            isViewTab={true}
-            simplifiedMode={activeTool === 1 || activeTool === 3}
-            selectedView={selectedView}
-            prepQCMode={isPrepQCActive}
-            prepQCVariant={prepQCVariant}
-            trimMode={isTrimActive}
-            onTrimLayerChange={setTrimSelectedLayer}
-            occlusogramMode={isOcclusogramActive}
-            onOcclusogramLayerChange={setOcclusogramSelectedLayer}
-            selectedBiteOptions={selectedBiteOptions}
-            onBiteClick={handleBiteClick}
-            isDentures={scanType === "dentures"}
-          />
+          {uiVariant === 'facelift' ? (
+            <MultiLayerPanelFacelift
+              selectedView={selectedView}
+              onViewChange={setSelectedView}
+              scannedLayers={effectiveLayers}
+              layerStates={layerStates}
+              onLayerStatesChange={setLayerStates}
+            />
+          ) : (
+            <MultiLayerOption2
+              onViewChange={setSelectedView}
+              onSliderChange={setOpacityValues}
+              onLayerStatesChange={setLayerStates}
+              scannedLayers={effectiveLayers}
+              isViewTab={true}
+              simplifiedMode={activeTool === 1 || activeTool === 3}
+              selectedView={selectedView}
+              prepQCMode={isPrepQCActive}
+              prepQCVariant={prepQCVariant}
+              trimMode={isTrimActive}
+              onTrimLayerChange={setTrimSelectedLayer}
+              occlusogramMode={isOcclusogramActive}
+              onOcclusogramLayerChange={setOcclusogramSelectedLayer}
+              selectedBiteOptions={selectedBiteOptions}
+              onBiteClick={handleBiteClick}
+              isDentures={scanType === "dentures"}
+            />
+          )}
         </div>
         
 
         {/* Post-processing Progress Bar - Top Center, aligned with panels */}
-        {isPostProcessing && (
+        {isPostProcessing && (uiVariant === 'facelift' ? (
           <div 
             className="absolute top-4 left-1/2 transform -translate-x-1/2 z-10 w-[264px]"
             style={{
@@ -310,15 +469,199 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
           >
             <ScanProgressBar progress={postProcessingProgress} label="Post processing" />
           </div>
-        )}
+        ) : (
+          // Legacy UI: placed by the selected toast option, so it reacts to the toolbar expanding the same way
+          <motion.div
+            className={`absolute ${prepQcToastOption === 0 ? 'z-[5]' : 'z-10'}`}
+            initial={false}
+            animate={{ ...postProcessingBarPlace, opacity: postProcessingProgress >= 100 ? 0 : 1 }}
+            transition={{ duration: 0.25, ease: [0, 0, 1, 1] }}
+          >
+            <ScanProgressBar progress={postProcessingProgress} label="Post processing" />
+          </motion.div>
+        ))}
         
         {/* ToolbarView - Top Right */}
         <div className="absolute top-4 right-4 z-10">
-          <ToolbarView onActiveToolChange={setActiveTool} onMonochromeChange={setIsMonochromeActive} isDentures={scanType === "dentures"} />
+          {uiVariant === 'facelift' ? (
+            <ToolbarViewFacelift
+              activeTool={activeTool}
+              isMonochromeActive={isMonochromeActive}
+              onToolClick={(toolId) => {
+                if (toolId === 0) {
+                  setIsMonochromeActive(v => !v);
+                } else {
+                  setActiveTool(prev => prev === toolId ? null : toolId);
+                }
+              }}
+              isCollapsed={isToolbarCollapsed}
+              onToggleCollapse={() => setIsToolbarCollapsed(v => !v)}
+              isDentures={scanType === "dentures"}
+            />
+          ) : (
+            <ToolbarView
+              onActiveToolChange={setActiveTool}
+              onMonochromeChange={setIsMonochromeActive}
+              isDentures={scanType === "dentures"}
+              prepQcDisabled={prepQcDisabled}
+              onDisabledToolClick={showPrepQcToast}
+              onToolbarSizeChange={setToolbarSize}
+              smallLabels
+            />
+          )}
         </div>
 
+        {/* Option 6 guides: the two limits the toast and post-processing bar are kept within */}
+        {uiVariant !== 'facelift' && prepQcToastOption === 6 && showPlacementGuides && !hideOptionPanels && (
+          <div className="absolute inset-0 pointer-events-none z-40">
+            {[
+              { x: pushLeftStop, label: `Left stop · x ${pushLeftStop}px` },
+              { x: pushRightLimit, label: `Right limit · toolbar − ${GAP}px` },
+            ].map(g => (
+              <div key={g.label} className="absolute top-0 bottom-0" style={{ left: g.x, borderLeft: '1px dashed #D43F58' }}>
+                <span className="absolute text-[10px] font-medium text-white bg-[#D43F58] px-1.5 py-0.5 rounded whitespace-nowrap" style={{ top: 4, left: 4 }}>
+                  {g.label}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Trim / Margin line instruction toast */}
+        <AnimatePresence>
+          {isToolHintVisible && toolHint && (
+            <motion.div
+              key="tool-hint-toast"
+              className="absolute"
+              style={{ zIndex: OVERLAY_Z }}
+              initial={{ ...toolHintPlace, opacity: 0, y: -12 }}
+              animate={{ ...toolHintPlace, opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25, ease: [0, 0, 1, 1] }}
+            >
+              <ToolHintToast title={toolHint.title} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Prep QC unavailable toast — legacy UI only */}
+        {uiVariant !== 'facelift' && (
+          <AnimatePresence>
+            {isPrepQcToastVisible && (
+              <motion.div
+                key="prep-qc-toast"
+                className={`absolute ${prepQcToastOption === 0 ? 'z-[5]' : 'z-30'}`}
+                initial={{ ...prepQcToastPlace, opacity: 0, y: -12 }}
+                animate={{ ...prepQcToastPlace, opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.25, ease: [0, 0, 1, 1] }}
+              >
+                <PrepQcToast onClose={() => setIsPrepQcToastVisible(false)} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        )}
+
+        {/* Prep QC options switcher — legacy UI only, draggable */}
+        {uiVariant !== 'facelift' && !hideOptionPanels && (
+          <motion.div
+            drag
+            dragMomentum={false}
+            dragElastic={0}
+            className="absolute bottom-4 right-4 z-[60] flex flex-col items-start gap-1 bg-white/90 backdrop-blur-sm rounded-[16px] px-3 py-2 shadow-lg border border-black/8 cursor-grab active:cursor-grabbing"
+          >
+            <div className="w-8 h-1 rounded-full bg-black/15 mb-0.5 self-center" />
+            <span className="text-[10px] text-[#8a8a8a] font-medium">Prep QC:</span>
+            <div className="flex items-center gap-1">
+              {([true, false] as const).map(disabled => (
+                <button
+                  key={String(disabled)}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => { setPrepQcDisabled(disabled); if (!disabled) setIsPrepQcToastVisible(false); }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    prepQcDisabled === disabled ? 'bg-[#009ACE] text-white' : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  {disabled ? 'Unavailable' : 'Available'}
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] text-[#8a8a8a] font-medium">Toast:</span>
+            <div className="flex items-center gap-1">
+              {([0, 1, 2, 3, 4, 5, 6] as const).map(option => (
+                <button
+                  key={option}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => setPrepQcToastOption(option)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    prepQcToastOption === option ? 'bg-[#009ACE] text-white' : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  {option === 0 ? '0 · Today' : option === 1 ? '1 · Flex top' : option === 2 ? '2 · Drops down' : option === 3 ? '3 · Hug text' : option === 4 ? '4 · Small labels' : option === 5 ? '5 · Flex + hug' : '6 · 24px rules'}
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] text-[#8a8a8a] font-medium">Show:</span>
+            <div className="flex items-center gap-1">
+              <button
+                onPointerDown={e => e.stopPropagation()}
+                onClick={showPrepQcToast}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                  isPrepQcToastVisible ? 'bg-[#009ACE] text-white' : 'text-[#3E3D40] hover:bg-gray-100'
+                }`}
+              >
+                Prep QC toast
+              </button>
+              <button
+                onPointerDown={e => e.stopPropagation()}
+                onClick={replayPostProcessing}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                  isPostProcessing ? 'bg-[#009ACE] text-white' : 'text-[#3E3D40] hover:bg-gray-100'
+                }`}
+              >
+                {isPostProcessing ? `Post processing · ${Math.round(postProcessingProgress)}%` : 'Post processing (10s)'}
+              </button>
+              {prepQcToastOption === 6 && (
+                <button
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => setShowPlacementGuides(v => !v)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    showPlacementGuides ? 'bg-[#009ACE] text-white' : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  Guides
+                </button>
+              )}
+            </div>
+            {prepQcToastOption === 6 && (
+              <>
+                <span className="text-[10px] text-[#8a8a8a] font-medium">Left stop:</span>
+                <div className="flex items-center gap-1">
+                  {([-20, 20] as const).map(step => (
+                    <button
+                      key={step}
+                      onPointerDown={e => e.stopPropagation()}
+                      onClick={() => setLeftStopX(x => Math.min(LEFT_STOP_MAX, Math.max(EDGE, x + step)))}
+                      className="w-7 py-1 rounded-full text-[11px] font-medium text-[#3E3D40] hover:bg-gray-100"
+                    >
+                      {step < 0 ? '−' : '+'}
+                    </button>
+                  ))}
+                  <span className="text-[11px] font-medium text-[#3E3D40] tabular-nums">x {leftStopX}px</span>
+                </div>
+                <span className="text-[10px] text-[#8a8a8a] font-medium">Spec{activeOverlay ? ` · ${activeOverlay.name}` : ''}:</span>
+                <span className="text-[11px] font-medium text-[#3E3D40] tabular-nums">
+                  {activeOverlay
+                    ? `x ${Math.round(activeOverlay.place.left)} · y ${Math.round(activeOverlay.place.top)} · w ${Math.round(activeOverlay.place.width)} · z ${activeOverlay.z}`
+                    : 'Nothing showing'}
+                </span>
+              </>
+            )}
+          </motion.div>
+        )}
+
         {/* Jaw Position Panel — bottom-left, single upper view */}
-        {selectedView === 0 && (
+        {selectedView === 0 && !hideOptionPanels && (
           <div className="absolute bottom-4 left-4 z-20 flex flex-col gap-2 rounded-lg bg-white/95 p-3 shadow-md min-w-[200px]">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-semibold text-slate-700">Upper Jaw Position</span>
@@ -365,7 +708,7 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
         )}
 
         {/* Jaw Position Panel — bottom-left, only in Both view */}
-        {selectedView === 2 && (
+        {selectedView === 2 && !hideOptionPanels && (
           <div className="absolute bottom-4 left-4 z-20 flex flex-col gap-2 rounded-lg bg-white/95 p-3 shadow-md min-w-[200px]">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-semibold text-slate-700">Jaw Position</span>
@@ -443,6 +786,7 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
             style={{ touchAction: 'none', background: 'transparent' }}
             dpr={typeof window !== 'undefined' ? window.devicePixelRatio : 1}
           >
+            <PickRegistrar label="Multi-layer viewer" source="src/flow/MultiLayerView.tsx" />
             <Suspense fallback={null}>
               <JawModelScene
                 selectedView={selectedView}
@@ -463,6 +807,10 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
         </div>
 
       </div>
+
+      {uiVariant !== 'facelift' && onCanvasBgChange && (
+        <FloatingColorPicker currentColor={canvasBg ?? '#E0EDF4'} onColorChange={onCanvasBgChange} />
+      )}
     </div>
   );
 }

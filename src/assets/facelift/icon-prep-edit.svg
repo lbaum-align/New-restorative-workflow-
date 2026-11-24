@@ -1,0 +1,13 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Icons">
+<g id="Mask">
+<mask id="mask0_0_2197" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="2" y="2" width="44" height="44">
+<circle id="Ellipse 625" cx="24" cy="24" r="22" fill="#D9D9D9"/>
+</mask>
+<g mask="url(#mask0_0_2197)">
+<rect id="Rectangle 22339" x="2.91667" y="29.5833" width="44.9167" height="16.5" fill="#FFD6D6"/>
+</g>
+</g>
+<path id="Vector" d="M36 34.2604L34.1615 16.5093C34.0538 14.3225 32.825 12.7074 31.6 13.0446C26.4934 14.452 21.2422 14.4545 16 13.0446C14.7707 12.7148 13.7589 14.3176 13.6835 16.5167L12 34.578C19 38 27 38.5 36 34.2628V34.2604Z" fill="white" stroke="#3E3D40" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="2 2"/>
+</g>
+</svg>

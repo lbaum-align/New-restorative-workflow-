@@ -11,6 +11,7 @@ import upperJawUrl  from '@/assets/3d-models/new 3d models /Upper.ply?url';
 import lowerJawUrl  from '@/assets/3d-models/new 3d models /Lower.ply?url';
 import bothArchesUrl from '@/assets/3d-models/new 3d models /Both Arches.ply?url';
 import hdrUrl from '@/assets/lebombo_1k.hdr?url';
+import { PickRegistrar } from '../../dev/PickRegistrar';
 
 const STONE_COLOR = new THREE.Color(0xe8e4dc);
 const STONE_SHEEN = new THREE.Color(0xf2f0ec);
@@ -389,6 +390,7 @@ export default function JawPlyViewer({ jaw, monochrome = false, revealStep = TOT
         dpr={typeof window !== 'undefined' ? window.devicePixelRatio : 1}
         style={{ width: '100%', height: '100%' }}
       >
+        <PickRegistrar label="Jaw viewer" source="src/components/jaw-viewer/JawPlyViewer.tsx" />
         <ambientLight intensity={0.22} color="#f8f5f2" />
         <directionalLight position={[4, 7, 5]} intensity={1.05} color="#fff8f2" />
         <directionalLight position={[-5, 3, 2]} intensity={0.45} color="#eaf0ff" />

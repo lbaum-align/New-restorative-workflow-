@@ -1,3 +1,7 @@
+import FaceliftHeader from "../components/facelift/FaceliftHeader";
+import ToolbarScanFacelift from "../components/facelift/ToolbarScanFacelift";
+import JawSelectorFacelift from "../components/facelift/JawSelectorFacelift";
+import TabsBarFacelift from "../components/facelift/TabsBarFacelift";
 import Component3EModel from "../imports/3EModel-3004-1971";
 import Component3EModelLower from "../imports/3EModel-3010-27";
 import UpperModel from "../imports/UpperModel";
@@ -7,7 +11,7 @@ import Group562921 from "../imports/Group562921";
 import Rectangle22322 from "../imports/Rectangle22322";
 import Header from "../components/Header";
 import { ChromeTabs } from "../components/ChromeTabs";
-import { ToolbarScan } from "../components/ToolbarScan";
+import { ToolbarScan, type ToolbarMenuOption } from "../components/ToolbarScan";
 import UiJawUpper from "../imports/UiJawUpper";
 import UiJawLower from "../imports/UiJawLower";
 import UiJawBoth from "../imports/UiJawBoth";
@@ -28,7 +32,8 @@ import UndoIconsOnly from "../components/UndoIconsOnly";
 import UndoStacked from "../components/UndoStacked";
 import UndoHorizontalStacked from "../components/UndoHorizontalStacked";
 import UndoLabeledChip from "../components/UndoLabeledChip";
-import ScanGuidanceViewer from "../components/scan-guidance/ScanGuidanceViewer";
+import UndoToolScanner from "../components/UndoToolScanner";
+import ScanGuidanceViewer, { type CoverageApi } from "../components/scan-guidance/ScanGuidanceViewer";
 import { PrepQC } from "../components/prep-qc/PrepQC";
 import JawPlyViewer from "../components/jaw-viewer/JawPlyViewer";
 import { UndoToast, useUndoToast, BiteNavigationBanner, useBiteToast } from "../components/UndoToast";
@@ -96,9 +101,13 @@ interface ScanPageMultiLayerProps {
   scanAssistEnabled?: boolean;
   /** Callback when Scan Assist enabled state changes (from floating control or toolbar) */
   onScanAssistEnabledChange?: (v: boolean) => void;
+  /** UI variant: 'legacy' (default) or 'facelift' */
+  uiVariant?: 'legacy' | 'facelift';
+  /** Toggle between legacy and facelift UI */
+  onToggleUiVariant?: () => void;
 }
 
-export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigateToMultiLayer, onNavigateToView, onNavigateToRx, onNavigateToSummary, scanType, onScannedLayersChange, onWorkflowChange, onBiteOptionsChange, toothTreatments, preTreatmentEnabled, enableScanGuidance, canvasBg = '#E0EDF4', onCanvasBgChange, isCanvasThemeMode = false, scanAssistEnabled = true, onScanAssistEnabledChange }: ScanPageMultiLayerProps) {
+export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigateToMultiLayer, onNavigateToView, onNavigateToRx, onNavigateToSummary, scanType, onScannedLayersChange, onWorkflowChange, onBiteOptionsChange, toothTreatments, preTreatmentEnabled, enableScanGuidance, canvasBg = '#E0EDF4', onCanvasBgChange, isCanvasThemeMode = false, scanAssistEnabled = true, onScanAssistEnabledChange, uiVariant = 'legacy', onToggleUiVariant }: ScanPageMultiLayerProps) {
   type WorkflowType = "fixed-restorative" | "implant-based" | "dentures" | "crown";
   const [workflow, setWorkflow] = useState<WorkflowType>(() => {
     // First, check toothTreatments to determine workflow based on assigned treatments
@@ -141,13 +150,23 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
   const [scanProgress, setScanProgress] = useState(0);
   const [scannedTabs, setScannedTabs] = useState<Set<string>>(new Set());
 
+  // Whether the facelift toolbar's "Guide scan" hidden tool is active
+  const [isFaceliftGuideScanActive, setIsFaceliftGuideScanActive] = useState(false);
+  // Auto-activates after 3s of hovering over the model canvas
+  const [isHoverGuideScanActive, setIsHoverGuideScanActive] = useState(false);
+  const guideScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const guideScanActive = isHoverGuideScanActive;
+
   // Scan guidance viewer reset counter, active mode and lock state
   const [guidanceResetCounter, setGuidanceResetCounter] = useState(0);
-  const [lockModel, setLockModel] = useState(false);
+  const [guidanceFillCounter, setGuidanceFillCounter] = useState(0);
+  const [lockModel, setLockModel] = useState(true);
+  const [feedbackActive, setFeedbackActive] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [ghostMain, setGhostMain] = useState(false);
   const [syncMain, setSyncMain] = useState(false);
   const [hideMain, setHideMain] = useState(false);
+  const [hideWandAnim, setHideWandAnim] = useState(false);
   const [hideModel, setHideModel] = useState(false);
 
   // Controls panel drag + collapse state
@@ -248,7 +267,7 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && !e.repeat) {
-        // Start a 600ms window: if 1/2/3 follows, switch toolbar option; otherwise toggle tooth markers
+        // Start a 600ms window: if 0–9 follows, switch toolbar option; otherwise toggle tooth markers
         tPendingRef.current = true;
         tTimerRef.current = setTimeout(() => {
           tPendingRef.current = false;
@@ -256,10 +275,40 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
         }, 600);
         return;
       }
-      if (tPendingRef.current && (e.key === '1' || e.key === '2' || e.key === '3')) {
+      if (tPendingRef.current && e.key >= '0' && e.key <= '9') {
         if (tTimerRef.current) clearTimeout(tTimerRef.current);
         tPendingRef.current = false;
-        setToolbarMenuOption(Number(e.key) as 1 | 2 | 3);
+        setToolbarMenuOption(Number(e.key) as ToolbarMenuOption);
+        // T, 1, 0 → T+10: T+1 shows straight away, a quick 0 after it moves on to 10
+        if (e.key === '1') {
+          tenPendingRef.current = true;
+          setTimeout(() => { tenPendingRef.current = false; }, 600);
+        }
+        return;
+      }
+      if (tenPendingRef.current && e.key === '0') {
+        tenPendingRef.current = false;
+        setToolbarMenuOption(10);
+        return;
+      }
+      if (tenPendingRef.current && e.key === '1') {
+        tenPendingRef.current = false;
+        setToolbarMenuOption(11);
+        return;
+      }
+      if (tenPendingRef.current && e.key === '2') {
+        tenPendingRef.current = false;
+        setToolbarMenuOption(12);
+        return;
+      }
+      if (tenPendingRef.current && e.key === '3') {
+        tenPendingRef.current = false;
+        setToolbarMenuOption(13);
+        return;
+      }
+      if (tenPendingRef.current && e.key === '4') {
+        tenPendingRef.current = false;
+        setToolbarMenuOption(14);
         return;
       }
       if (e.key.toLowerCase() === 'a' && !e.repeat) {
@@ -274,6 +323,7 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
         return;
       }
       if (e.key.toLowerCase() === 'h' && !e.repeat) setHideWorkflowSelector(v => !v);
+      if (e.key.toLowerCase() === 'j' && !e.repeat) setHideWandAnim(v => !v);
     };
     window.addEventListener('keydown', onDown);
     return () => window.removeEventListener('keydown', onDown);
@@ -282,6 +332,18 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
   // ─── Scan Assist inactivity timer ───────────────────────────────────────────
   // Keep ref in sync with prop to avoid stale closures in timer callbacks
   useEffect(() => { scanAssistEnabledRef.current = scanAssistEnabled; }, [scanAssistEnabled]);
+
+  useEffect(() => {
+    return () => { if (guideScanTimerRef.current) clearTimeout(guideScanTimerRef.current); };
+  }, []);
+
+  // When guided scan toggle is turned OFF, cancel any pending timer and reset hover state
+  useEffect(() => {
+    if (!isFaceliftGuideScanActive) {
+      if (guideScanTimerRef.current) clearTimeout(guideScanTimerRef.current);
+      setIsHoverGuideScanActive(false);
+    }
+  }, [isFaceliftGuideScanActive]);
 
   const playScanAssistSound = useCallback(() => {
     try {
@@ -311,7 +373,7 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
         setScanAssistActive(true);
         playScanAssistSound();
       }
-    }, 2000);
+    }, 1000);
   }, [playScanAssistSound]);
 
   const dismissAssist = useCallback(() => {
@@ -319,36 +381,45 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
     scheduleAssistTrigger();
   }, [scheduleAssistTrigger]);
 
-  // Start timer on mount (skip in demo guidance mode)
+  // Start timer on mount (skip in demo guidance mode and facelift mode)
   useEffect(() => {
-    if (enableScanGuidance) return;
+    if (enableScanGuidance || uiVariant === 'facelift') return;
     scheduleAssistTrigger();
     return () => { if (scanAssistTimerRef.current) clearTimeout(scanAssistTimerRef.current); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reset timer on any mouse movement
   useEffect(() => {
-    if (enableScanGuidance) return;
+    if (enableScanGuidance || uiVariant === 'facelift') return;
     window.addEventListener('mousemove', dismissAssist);
     return () => window.removeEventListener('mousemove', dismissAssist);
-  }, [dismissAssist, enableScanGuidance]);
+  }, [dismissAssist, enableScanGuidance, uiVariant]);
 
   // Respond to scanAssistEnabled prop changes
   useEffect(() => {
-    if (enableScanGuidance) return;
+    if (enableScanGuidance || uiVariant === 'facelift') return;
     if (!scanAssistEnabled) {
       if (scanAssistTimerRef.current) clearTimeout(scanAssistTimerRef.current);
       setScanAssistActive(false);
     } else {
       scheduleAssistTrigger();
     }
-  }, [scanAssistEnabled, scheduleAssistTrigger, enableScanGuidance]);
+  }, [scanAssistEnabled, scheduleAssistTrigger, enableScanGuidance, uiVariant]);
+
+  // In facelift mode, turn the guided-scan tool on when scanAssistEnabled turns on
+  useEffect(() => {
+    if (uiVariant !== 'facelift') return;
+    if (scanAssistEnabled) {
+      setIsFaceliftGuideScanActive(true);   // guidance itself starts after the wand rests for 3s, not immediately
+    }
+  }, [scanAssistEnabled, uiVariant]);
 
   // Undo panel open state (panels render here at bottom-left, ToolbarScan controls open/close)
   const [isUndoPanelOpen, setIsUndoPanelOpen] = useState(false);
   const undoPanelCloseRef = useRef<(() => void) | null>(null);
   const isRestoringRef = useRef(false);
   const tPendingRef = useRef(false);
+  const tenPendingRef = useRef(false);
   const tTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aPendingRef = useRef(false);
   const aTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -362,13 +433,105 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
 
   // Undo history
   const undoHistory = useUndoHistory();
+  const undoInitializedRef = useRef(false);
+  useEffect(() => {
+    if (undoInitializedRef.current) return;
+    undoInitializedRef.current = true;
+    undoHistory.push({ tabJawStates: {}, scannedTabs: [], activeTabId: "treatment-scan", tabs, currentJaw: null }, "Initial state");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Coverage snapshot stacks for undo/redo — parallel to undoHistory
+  const viewerCoverageApi = useRef<CoverageApi | null>(null);
+  // null = empty/unscanned state; each push site adds the current coverage snapshot
+  const coverageStack = useRef<(Float32Array | null)[]>([null]);
+  const coverageRedoStack = useRef<(Float32Array | null)[]>([]);
+  // Guards one-shot facelift demo initialization
+  const demoInitializedRef = useRef(false);
+  // Stable ref to current tabs so the demo callback can read them without stale closure
+  const tabsRef = useRef(tabs);
+  useEffect(() => { tabsRef.current = tabs; }, [tabs]);
+
+  // Called by ScanGuidanceViewer once the jaw model loads and coverage API is ready.
+  // In facelift mode: pre-populates 5 spatial segments so the user can undo/redo
+  // without scanning anything first.
+  const initFaceliftUndoDemo = useCallback(() => {
+    if (uiVariant !== 'facelift') return;
+    if (demoInitializedRef.current) return;
+    const api = viewerCoverageApi.current;
+    if (!api?.generateSegmentSnapshot) return;
+
+    // Guard against firing before the PLY geometry has real vertices
+    const testSnap = api.generateSegmentSnapshot(0.5);
+    if (!testSnap || testSnap.length === 0) return;
+
+    demoInitializedRef.current = true;
+
+    const STEPS = 5;
+    const snaps: (Float32Array | null)[] = [null];
+    for (let step = 1; step <= STEPS; step++) {
+      snaps.push(api.generateSegmentSnapshot(step / STEPS));
+    }
+
+    // Replace coverage stacks with pre-built segment snapshots
+    coverageStack.current = [...snaps];
+    coverageRedoStack.current = [];
+
+    // Show full model immediately
+    const fullSnap = snaps[STEPS];
+    if (fullSnap) api.restore(fullSnap);
+
+    // Push 5 history entries — one per segment — so each undo removes a chunk
+    const currentTabs = tabsRef.current;
+    const labels = ["Scanned segment 1", "Scanned segment 2", "Scanned segment 3", "Scanned segment 4", "Scanned segment 5"];
+    for (let i = 0; i < STEPS; i++) {
+      undoHistory.push(
+        { tabJawStates: {}, scannedTabs: [], activeTabId: "treatment-scan", tabs: currentTabs, currentJaw: 'upper' },
+        labels[i]
+      );
+    }
+  }, [uiVariant, undoHistory]);
+
   // Which undo UI variant: 1=ActionBar, 2=Timeline, 3=DirectToast, 4=List, 5=Filmstrip, 6=3DFilm
   const [undoVariant, setUndoVariant] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(1);
   // Undo panel position: 'left-bottom', 'center-bottom', 'under-toolbar'
   type UndoPosition = 'left-bottom' | 'center-bottom' | 'under-toolbar';
   const [undoPosition, setUndoPosition] = useState<UndoPosition>('left-bottom');
-  // Toolbar menu option: 1=Inline, 2=+ flyout, 3=Secondary pill (switch with t+1/2/3)
-  const [toolbarMenuOption, setToolbarMenuOption] = useState<1 | 2 | 3>(1);
+  // Undo tool explainer: the full card opens by itself the first UNDO_TIP_AUTO_SHOWS times the panel opens;
+  // after that it only appears from the info button, as a tooltip
+  const UNDO_TIP_AUTO_SHOWS = 5;
+  const undoTipShowsRef = useRef(0);
+  const [undoTipShows, setUndoTipShows] = useState(0);
+  const [undoTipMode, setUndoTipMode] = useState<'coach' | 'tooltip' | null>(null);
+  useEffect(() => {
+    if (!isUndoPanelOpen) { setUndoTipMode(null); return; }
+    if (undoTipShowsRef.current < UNDO_TIP_AUTO_SHOWS) {
+      undoTipShowsRef.current += 1;
+      setUndoTipShows(undoTipShowsRef.current);
+      setUndoTipMode('coach');
+    } else setUndoTipMode(null);
+  }, [isUndoPanelOpen]);
+  const dismissUndoTip = useCallback(() => setUndoTipMode(null), []);
+  const [undoInfoPanelMode, setUndoInfoPanelMode] = useState<null | 'video' | 'instruction'>(null);
+  const [undoFlash, setUndoFlash] = useState<{ jaw: 'upper' | 'lower' | 'bite'; type: 'undo' | 'redo' | 'accept' } | null>(null);
+  const [undoFlashKey, setUndoFlashKey] = useState(0);
+  const undoFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setUndoTipStage = (stage: 'auto' | 'tooltip' | 'video' | 'instruction') => {
+    if (stage === 'video' || stage === 'instruction') {
+      setUndoInfoPanelMode(stage);
+      return;
+    }
+    setUndoInfoPanelMode(null);
+    undoTipShowsRef.current = stage === 'auto' ? 0 : UNDO_TIP_AUTO_SHOWS;
+    setUndoTipShows(undoTipShowsRef.current);
+    setUndoTipMode(null);
+  };
+  // Toolbar menu option — T+0 … T+9, switched with t+<number>; see OPTION_BEHAVIOR in ToolbarScan
+  const [toolbarMenuOption, setToolbarMenuOption] = useState<ToolbarMenuOption>(1);
+  const [toolbarLabelFontSize, setToolbarLabelFontSize] = useState<12 | 14 | 16 | 18>(14);
+  const [toolbarLanguage, setToolbarLanguage] = useState<'en' | 'fr' | 'de'>('en');
+  // The dropdown options (T+6, T+7) show the scanner-style Undo panel instead of the switchable variants
+  const usesScannerUndoPanel = toolbarMenuOption === 6 || toolbarMenuOption === 7 || toolbarMenuOption === 11;
   // Scan Assist option: 1=settings only, 2=floating control, 3=toolbar button (switch with a+1/2/3)
   const [scanAssistOption, setScanAssistOption] = useState<1 | 2 | 3>(1);
   // Whether scan assist guidance is currently visible (triggered by inactivity timer)
@@ -549,6 +712,8 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
       setTabs([...tabs, newTab]);
     }
     
+    coverageStack.current.push(viewerCoverageApi.current?.take() ?? null);
+    coverageRedoStack.current = [];
     undoHistory.push(
       { tabJawStates, scannedTabs: [...scannedTabs], activeTabId, tabs, currentJaw },
       `Added "${label}" tab`
@@ -738,52 +903,89 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
   const handleUpperJawClick = () => handleJawClick('upper');
   const handleLowerJawClick = () => handleJawClick('lower');
   const handleBiteClick = () => handleJawClick('bite');
-  
-  // Animate scan progress
-  useEffect(() => {
-    if (isScanning) {
-      const duration = 2000; // 2 seconds total scan time (faster)
-      const interval = 50; // Update every 50ms
-      const steps = duration / interval;
-      const increment = 100 / steps;
-      
-      const timer = setInterval(() => {
-        setScanProgress(prev => {
-          const next = prev + increment;
-          if (next >= 100) {
-            clearInterval(timer);
-            setIsScanning(false);
-            
-            // Universal completion: mark the current jaw as scanned for the active tab
-            if (currentJaw && (currentJaw === 'upper' || currentJaw === 'lower' || currentJaw === 'bite')) {
-              undoHistory.push(
-                { tabJawStates, scannedTabs: [...scannedTabs], activeTabId, tabs, currentJaw },
-                `Scanned ${currentJaw} jaw`
-              );
-              setTabJawScanned(activeTabId, currentJaw);
 
-              // Set reference bite layer (first bite scan becomes the reference)
-              if (currentJaw === 'bite' && !referenceBiteLayerId) {
-                setReferenceBiteLayerId(activeTabId);
-              }
-
-              // Mark tab as having scan data
-              setScannedTabs(prev => new Set([...prev, activeTabId]));
-              setTabs(prevTabs => prevTabs.map(tab => 
-                tab.id === activeTabId ? { ...tab, hasScanned: true } : tab
-              ));
-              // No auto-advance — user must click the next arch to scan it
-            }
-            
-            return 100;
-          }
-          return next;
-        });
-      }, interval);
-      
-      return () => clearInterval(timer);
+  // Guidance starts once the wand has stayed in one place for 3 seconds; moving it (more than a few px) stops guidance
+  // and restarts the wait. With the guided-scan toggle off nothing ever starts.
+  const GUIDE_HOVER_MS = 3000;
+  const lastModelPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const handleModelMouseMove = useCallback((e?: React.MouseEvent) => {
+    if (e) {
+      const last = lastModelPointerRef.current;
+      if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) return; // hand jitter, still the same place
+      lastModelPointerRef.current = { x: e.clientX, y: e.clientY };
     }
+    setIsHoverGuideScanActive(false);
+    if (guideScanTimerRef.current) clearTimeout(guideScanTimerRef.current);
+    if (!isFaceliftGuideScanActive) return;
+    guideScanTimerRef.current = setTimeout(() => setIsHoverGuideScanActive(true), GUIDE_HOVER_MS);
+  }, [isFaceliftGuideScanActive]);
+
+  const handleModelHoverStart = useCallback(() => {
+    if (guideScanTimerRef.current) clearTimeout(guideScanTimerRef.current);
+    if (!isFaceliftGuideScanActive) return;
+    guideScanTimerRef.current = setTimeout(() => setIsHoverGuideScanActive(true), GUIDE_HOVER_MS);
+  }, [isFaceliftGuideScanActive]);
+
+  const handleModelHoverEnd = useCallback(() => {
+    if (guideScanTimerRef.current) { clearTimeout(guideScanTimerRef.current); guideScanTimerRef.current = null; }
+    setIsHoverGuideScanActive(false);
+  }, []);
+  
+  // Animate scan progress — pure timer, no side effects in updater
+  useEffect(() => {
+    if (!isScanning) return;
+    const duration = 2000;
+    const intervalMs = 50;
+    const increment = 100 / (duration / intervalMs);
+
+    const timer = setInterval(() => {
+      setScanProgress(prev => {
+        const next = prev + increment;
+        if (next >= 100) {
+          clearInterval(timer);
+          return 100;
+        }
+        return next;
+      });
+    }, intervalMs);
+
+    return () => clearInterval(timer);
   }, [isScanning, activeTabId, currentJaw]);
+
+  // Handle scan completion — fires once when progress hits 100 while scanning
+  useEffect(() => {
+    if (scanProgress < 100 || !isScanning) return;
+
+    setIsScanning(false);
+
+    if (currentJaw && (currentJaw === 'upper' || currentJaw === 'lower' || currentJaw === 'bite')) {
+      const newTabJawStates = {
+        ...tabJawStates,
+        [activeTabId]: {
+          ...(tabJawStates[activeTabId] ?? { upper: false, lower: false, bite: false }),
+          [currentJaw]: true,
+        },
+      };
+      viewerCoverageApi.current?.fillAll();
+      coverageStack.current.push(viewerCoverageApi.current?.take() ?? null);
+      coverageRedoStack.current = [];
+      undoHistory.push(
+        { tabJawStates: newTabJawStates, scannedTabs: [...new Set([...scannedTabs, activeTabId])], activeTabId, tabs, currentJaw },
+        `Scanned ${currentJaw} jaw`
+      );
+      setTabJawScanned(activeTabId, currentJaw);
+
+      if (currentJaw === 'bite' && !referenceBiteLayerId) {
+        setReferenceBiteLayerId(activeTabId);
+      }
+
+      setScannedTabs(prev => new Set([...prev, activeTabId]));
+      setTabs(prevTabs =>
+        prevTabs.map(tab => (tab.id === activeTabId ? { ...tab, hasScanned: true } : tab))
+      );
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanProgress, isScanning]);
 
   // Send scanned layers to parent whenever tabs or scannedTabs change
   useEffect(() => {
@@ -897,9 +1099,14 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
 
   // Handle tab deletion cleanup - clean up orphaned jaw states and scanned tabs
   const handleDeleteTab = (tabId: string) => {
+    const deletedLabel = tabs.find(t => t.id === tabId)?.label ?? tabId;
+    const newScannedTabs = [...scannedTabs].filter(id => id !== tabId);
+    const newTabJawStates = Object.fromEntries(Object.entries(tabJawStates).filter(([id]) => id !== tabId));
+    coverageStack.current.push(viewerCoverageApi.current?.take() ?? null);
+    coverageRedoStack.current = [];
     undoHistory.push(
-      { tabJawStates, scannedTabs: [...scannedTabs], activeTabId, tabs, currentJaw },
-      `Deleted tab "${tabs.find(t => t.id === tabId)?.label ?? tabId}"`
+      { tabJawStates: newTabJawStates, scannedTabs: newScannedTabs, activeTabId, tabs, currentJaw },
+      `Deleted scan "${deletedLabel}"`
     );
     setScannedTabs(prev => {
       const newSet = new Set(prev);
@@ -931,15 +1138,62 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
   // Unified handler for undo tool actions
   const handleUndoAction = (action: "undo" | "redo" | "accept") => {
     if (action === "undo") {
-      setHasAppliedUndoState(false);
-      setRevealStep(prev => Math.max(1, prev - 1));
+      const removedJaw = currentJaw;
+      const snap = undoHistory.undo();
+      if (snap) {
+        if (removedJaw && uiVariant !== 'facelift') {
+          if (undoFlashTimerRef.current) clearTimeout(undoFlashTimerRef.current);
+          setUndoFlash({ jaw: removedJaw, type: 'undo' });
+          setUndoFlashKey(k => k + 1);
+          undoFlashTimerRef.current = setTimeout(() => setUndoFlash(null), 1200);
+        }
+        setHasAppliedUndoState(false);
+        restoreSnapshot(snap);
+        setRevealStep(prev => Math.max(1, prev - 1));
+        // Pop the top coverage, push it onto redo, restore the previous one
+        const removed = coverageStack.current.pop();
+        if (removed !== undefined) coverageRedoStack.current.push(removed);
+        const previous = coverageStack.current[coverageStack.current.length - 1] ?? null;
+        if (previous) {
+          viewerCoverageApi.current?.restore(previous);
+        } else {
+          viewerCoverageApi.current?.reset();
+        }
+      }
     } else if (action === "redo") {
-      setHasAppliedUndoState(false);
-      setRevealStep(prev => Math.min(TOTAL_REVEAL_STEPS, prev + 1));
+      const restoredJaw = undoHistory.future[0]?.currentJaw;
+      const snap = undoHistory.redo();
+      if (snap) {
+        if (restoredJaw && uiVariant !== 'facelift') {
+          if (undoFlashTimerRef.current) clearTimeout(undoFlashTimerRef.current);
+          setUndoFlash({ jaw: restoredJaw, type: 'redo' });
+          setUndoFlashKey(k => k + 1);
+          undoFlashTimerRef.current = setTimeout(() => setUndoFlash(null), 1200);
+        }
+        setHasAppliedUndoState(false);
+        restoreSnapshot(snap);
+        setRevealStep(prev => Math.min(TOTAL_REVEAL_STEPS, prev + 1));
+        // Pop from redo stack, push onto coverage stack, restore
+        const redoSnap = coverageRedoStack.current.pop() ?? null;
+        if (redoSnap !== undefined) coverageStack.current.push(redoSnap);
+        if (redoSnap) {
+          viewerCoverageApi.current?.restore(redoSnap);
+        } else {
+          viewerCoverageApi.current?.fillAll();
+        }
+      }
     } else if (action === "accept") {
-      // Keep the current reveal step — model stays at whatever state user accepted
+      const jaw = currentJaw || 'upper';
+      undoHistory.accept();
+      coverageRedoStack.current = [];
       setHasAppliedUndoState(true);
       setCurrentJaw((prev) => prev ?? 'upper');
+      if (uiVariant !== 'facelift') {
+        if (undoFlashTimerRef.current) clearTimeout(undoFlashTimerRef.current);
+        setUndoFlash({ jaw, type: 'accept' });
+        setUndoFlashKey(k => k + 1);
+        undoFlashTimerRef.current = setTimeout(() => setUndoFlash(null), 1600);
+      }
       undoPanelCloseRef.current?.();
     }
   };
@@ -954,7 +1208,7 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
   };
 
   return (
-    <div className="flex flex-col h-screen w-full relative overflow-hidden" style={{ background: canvasBg }}>
+    <div className="flex flex-col h-screen w-full relative overflow-hidden" style={{ background: uiVariant === 'facelift' ? '#f4f4f4' : canvasBg }}>
       {/* Scan Assist floating toggle — Option 2, fixed to bottom-left of viewport */}
       {!enableScanGuidance && scanAssistOption === 2 && (
         <div className="fixed bottom-4 right-4 z-[100]">
@@ -1177,91 +1431,156 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
         ) : null}
       </div>
 
-      <Header
-        activeSteps={{ stepIcon: true }}
-        onStepToggle={(step) => {
-          if (step === 'search') {
-            onNavigateToView?.();
-          } else if (step === 'rx') {
-            onNavigateToRx?.();
-          } else if (step === 'email') {
-            onNavigateToSummary?.();
-          }
-        }}
-        onNavigateToRx={onNavigateToRx}
-        onNavigateToScan={onNavigateToMultiLayer}
-        onNavigateToView={onNavigateToView}
-        onNavigateToSummary={onNavigateToSummary}
-        canvasBg={canvasBg}
-        onCanvasBgChange={onCanvasBgChange}
-        scanAssistEnabled={scanAssistEnabled}
-        onScanAssistEnabledChange={onScanAssistEnabledChange}
-      />
+      {uiVariant === 'facelift' ? (
+        <FaceliftHeader
+          activeStep={1}
+          uiVariant={uiVariant}
+          onToggleUiVariant={onToggleUiVariant}
+          onNavigateToRx={onNavigateToRx}
+          onNavigateToScan={onNavigateToMultiLayer}
+          onNavigateToView={onNavigateToView}
+          onNavigateToSummary={onNavigateToSummary}
+          canvasBg={canvasBg}
+          onCanvasBgChange={onCanvasBgChange}
+          scanAssistEnabled={scanAssistEnabled}
+          onScanAssistEnabledChange={onScanAssistEnabledChange}
+          hideVariantBadge={hideWorkflowSelector}
+        />
+      ) : (
+        <Header
+          activeSteps={{ stepIcon: true }}
+          onStepToggle={(step) => {
+            if (step === 'search') {
+              onNavigateToView?.();
+            } else if (step === 'rx') {
+              onNavigateToRx?.();
+            } else if (step === 'email') {
+              onNavigateToSummary?.();
+            }
+          }}
+          onNavigateToRx={onNavigateToRx}
+          onNavigateToScan={onNavigateToMultiLayer}
+          onNavigateToView={onNavigateToView}
+          onNavigateToSummary={onNavigateToSummary}
+          canvasBg={canvasBg}
+          onCanvasBgChange={onCanvasBgChange}
+          scanAssistEnabled={scanAssistEnabled}
+          onScanAssistEnabledChange={onScanAssistEnabledChange}
+          uiVariant={uiVariant}
+          onToggleUiVariant={onToggleUiVariant}
+        />
+      )}
 
-      {/* Chrome Tabs - Below Header, with solid background (no gradient) */}
-      <div style={{ backgroundColor: tabs.find(tab => tab.id === activeTabId)?.type === 'pre-treatment' ? '#C5EAD0' : solidColor(canvasBg) }}>
-        <ChromeTabs
+      {/* Chrome Tabs / Facelift Tabs - Below Header */}
+      {uiVariant === 'facelift' ? (
+        <TabsBarFacelift
           tabs={tabs}
           activeTabId={activeTabId}
           setActiveTabId={setActiveTabId}
           onAddTab={handleAddTab}
-          selectedBiteOptions={selectedBiteOptions}
-          onBiteOptionsChange={setSelectedBiteOptions}
-          activeBiteOptions={activeBiteOptions}
-          onBiteOptionClick={handleBiteOptionClick}
-          onBiteOptionsVisibilityChange={setBiteOptionsVisible}
-          workflow={workflow}
-          setTabs={setTabs}
-          hasStudyModelAdditionalBite={hasStudyModelAdditionalBite}
-          onStudyModelAdditionalBiteToggle={() => setHasStudyModelAdditionalBite(!hasStudyModelAdditionalBite)}
-          isScanning={isScanning}
           onDeleteTab={handleDeleteTab}
         />
-      </div>
+      ) : (
+        <div style={{ backgroundColor: tabs.find(tab => tab.id === activeTabId)?.type === 'pre-treatment' ? '#C5EAD0' : solidColor(canvasBg) }}>
+          <ChromeTabs
+            tabs={tabs}
+            activeTabId={activeTabId}
+            setActiveTabId={setActiveTabId}
+            onAddTab={handleAddTab}
+            selectedBiteOptions={selectedBiteOptions}
+            onBiteOptionsChange={setSelectedBiteOptions}
+            activeBiteOptions={activeBiteOptions}
+            onBiteOptionClick={handleBiteOptionClick}
+            onBiteOptionsVisibilityChange={setBiteOptionsVisible}
+            workflow={workflow}
+            setTabs={setTabs}
+            hasStudyModelAdditionalBite={hasStudyModelAdditionalBite}
+            onStudyModelAdditionalBiteToggle={() => setHasStudyModelAdditionalBite(!hasStudyModelAdditionalBite)}
+            isScanning={isScanning}
+            onDeleteTab={handleDeleteTab}
+          />
+        </div>
+      )}
       
       {/* Main content area */}
-      <div className="flex-1 relative" style={{ background: tabs.find(tab => tab.id === activeTabId)?.type === 'pre-treatment' ? '#C5EAD0' : canvasBg }}>
+      <div className="flex-1 relative" style={{ background: uiVariant === 'facelift' ? '#f4f4f4' : (tabs.find(tab => tab.id === activeTabId)?.type === 'pre-treatment' ? '#C5EAD0' : canvasBg) }}>
         {/* ToolbarScan - Fixed in top right corner */}
         <div className="absolute right-4 top-4 z-50">
-          <ToolbarScan
-            hideCopilot={true}
-            menuOption={toolbarMenuOption}
-            copilotActive={isCopilotActive}
-            onPrepEditChange={setIsPrepEditOpen}
-            onCopilotChange={setIsCopilotActive}
-            onCollapseChange={setIsToolbarCollapsed}
-            onAnyToolActiveChange={setIsAnyToolActive}
-            onMonochromeChange={setIsMonochrome}
-            onUndoPanelOpenChange={(isOpen, closeHandler) => {
-              setIsUndoPanelOpen(isOpen);
-              undoPanelCloseRef.current = closeHandler ?? null;
-              if (isOpen) {
-                setCurrentJaw((prev) => prev ?? 'upper');
-              } else {
-                setIsMonochrome(false);
-              }
-            }}
-            undoState={{
-              canUndo: revealStep > 1,
-              canRedo: revealStep < TOTAL_REVEAL_STEPS,
-              stepInfo: `${revealStep} / ${TOTAL_REVEAL_STEPS}`,
-              lastLabel: `Step ${revealStep}`,
-              past: undoHistory.past,
-              future: undoHistory.future,
-            }}
-            onUndo={handleUndoAction}
-            undoVariant={undoVariant}
-            showScanAssistButton={!enableScanGuidance && scanAssistOption === 3}
-            scanAssistEnabled={scanAssistEnabled}
-            onScanAssistChange={onScanAssistEnabledChange}
-            scanAssistOption={!enableScanGuidance ? scanAssistOption : undefined}
-          />
+          {uiVariant === 'facelift' ? (
+            <ToolbarScanFacelift
+              showBadge={!hideWorkflowSelector}
+              activeTool={isUndoPanelOpen ? 5 : isMonochrome ? 0 : feedbackActive ? 1 : isPrepEditOpen ? 2 : null}
+              onToolClick={(i) => {
+                if (i === 0) setIsMonochrome(v => !v);
+                else if (i === 1) {
+                  // Feedback viewfinder and Undo panel share the bottom-left corner
+                  setIsUndoPanelOpen(false);
+                  setFeedbackActive(v => !v);
+                }
+                else if (i === 2) setIsPrepEditOpen(v => !v);
+                else if (i === 5) {
+                  if (isUndoPanelOpen) { setIsUndoPanelOpen(false); return; }
+                  undoPanelCloseRef.current = () => setIsUndoPanelOpen(false);
+                  setFeedbackActive(false);
+                  setUndoVariant(3);
+                  setUndoPosition('left-bottom');
+                  setCurrentJaw((prev) => prev ?? 'upper');
+                  setIsUndoPanelOpen(true);
+                }
+              }}
+              isCollapsed={isToolbarCollapsed}
+              onToggleCollapse={() => setIsToolbarCollapsed(v => !v)}
+              menuOption={toolbarMenuOption}
+              labelFontSize={toolbarLabelFontSize}
+              language={toolbarLanguage}
+              onGuideScanChange={setIsFaceliftGuideScanActive}
+              onFeedbackChange={setFeedbackActive}
+              guideScanEnabled={scanAssistEnabled}
+            />
+          ) : (
+            <ToolbarScan
+              showBadge={!hideWorkflowSelector}
+              hideCopilot={true}
+              menuOption={toolbarMenuOption}
+              copilotActive={isCopilotActive}
+              onPrepEditChange={setIsPrepEditOpen}
+              onCopilotChange={setIsCopilotActive}
+              onFeedbackChange={setFeedbackActive}
+              onGuideScanChange={setIsFaceliftGuideScanActive}
+              onCollapseChange={setIsToolbarCollapsed}
+              onAnyToolActiveChange={setIsAnyToolActive}
+              onMonochromeChange={setIsMonochrome}
+              onUndoPanelOpenChange={(isOpen, closeHandler) => {
+                setIsUndoPanelOpen(isOpen);
+                undoPanelCloseRef.current = closeHandler ?? null;
+                if (isOpen) {
+                  setCurrentJaw((prev) => prev ?? 'upper');
+                } else {
+                  setIsMonochrome(false);
+                }
+              }}
+              undoState={{
+                canUndo: undoHistory.canUndo,
+                canRedo: undoHistory.canRedo,
+                stepInfo: undoHistory.stepInfo,
+                lastLabel: undoHistory.currentLabel,
+                past: undoHistory.past,
+                future: undoHistory.future,
+              }}
+              onUndo={handleUndoAction}
+              undoVariant={undoVariant}
+              showScanAssistButton={!enableScanGuidance && scanAssistOption === 3}
+              scanAssistEnabled={scanAssistEnabled}
+              onScanAssistChange={onScanAssistEnabledChange}
+              scanAssistOption={!enableScanGuidance ? scanAssistOption : undefined}
+            />
+          )}
         </div>
 
 
 
-        {/* Undo variant switcher — draggable, toggle with 'E' key */}
-        {isUndoPanelOpen && isSwitcherVisible && (
+        {/* Undo variant switcher — draggable, toggle with 'E' key; hidden with the other floating panels on 'H' */}
+        {isUndoPanelOpen && isSwitcherVisible && !hideWorkflowSelector && (
           <motion.div
             ref={switcherRef}
             drag
@@ -1278,8 +1597,8 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
           >
             {/* Drag handle */}
             <div className="w-8 h-1 rounded-full bg-black/15 mb-0.5" />
-            {/* Variant row */}
-            <div className="flex items-center gap-1">
+            {/* Variant row — fixed to the scanner panel in T+6/T+7 */}
+            {!usesScannerUndoPanel && <div className="flex items-center gap-1">
               <span className="text-[11px] text-[#8a8a8a] mr-1 font-medium">UI:</span>
               {([1, 3, 8, 9] as const).map(v => (
                 <button
@@ -1295,7 +1614,7 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
                   {v === 1 ? 'Bordered' : v === 2 ? 'Borderless' : v === 3 ? 'Compact' : v === 4 ? 'Labeled' : v === 5 ? 'Pill' : v === 6 ? 'Icons' : v === 7 ? 'Stacked' : v === 8 ? 'H-Stack' : 'Labeled+'}
                 </button>
               ))}
-            </div>
+            </div>}
             {/* Position row */}
             <div className="flex items-center gap-1">
               <span className="text-[11px] text-[#8a8a8a] mr-1 font-medium">Pos:</span>
@@ -1347,6 +1666,89 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
         </motion.div>
         )}
 
+        {/* T+ option picker — hidden with H key */}
+        {!hideWorkflowSelector && (
+          <motion.div
+            drag
+            dragMomentum={false}
+            dragElastic={0}
+            className="absolute left-1/2 -translate-x-1/2 bottom-4 z-[70] flex flex-col items-center gap-1.5 bg-white/90 backdrop-blur-sm rounded-[16px] px-3 py-2 shadow-lg border border-black/8 cursor-grab active:cursor-grabbing"
+          >
+            <div className="w-8 h-1 rounded-full bg-black/15 mb-0.5" />
+            <div className="flex items-center gap-1 flex-wrap justify-center" style={{ maxWidth: 380 }}>
+              <span className="text-[11px] text-[#8a8a8a] mr-1 font-medium shrink-0">T+</span>
+              {([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as ToolbarMenuOption[]).map(opt => (
+                <button
+                  key={opt}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => setToolbarMenuOption(opt)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    toolbarMenuOption === opt
+                      ? 'bg-[#009ACE] text-white'
+                      : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 flex-wrap justify-center">
+              <span className="text-[11px] text-[#8a8a8a] mr-1 font-medium shrink-0">Undo tips</span>
+              {([
+                { id: 'auto' as const, label: `First ${UNDO_TIP_AUTO_SHOWS} times · ${Math.min(undoTipShows, UNDO_TIP_AUTO_SHOWS)}/${UNDO_TIP_AUTO_SHOWS}`, active: undoTipShows < UNDO_TIP_AUTO_SHOWS && undoInfoPanelMode === null },
+                { id: 'tooltip' as const, label: 'Tooltip', active: undoTipShows >= UNDO_TIP_AUTO_SHOWS && undoInfoPanelMode === null },
+                { id: 'video' as const, label: 'Video', active: undoInfoPanelMode === 'video' },
+                { id: 'instruction' as const, label: 'Instruction card', active: undoInfoPanelMode === 'instruction' },
+              ]).map(opt => (
+                <button
+                  key={opt.id}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => setUndoTipStage(opt.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    opt.active ? 'bg-[#009ACE] text-white' : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 flex-wrap justify-center">
+              <span className="text-[11px] text-[#8a8a8a] mr-1 font-medium shrink-0">Label size</span>
+              {([12, 14, 16, 18] as const).map(size => (
+                <button
+                  key={size}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => setToolbarLabelFontSize(size)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    toolbarLabelFontSize === size
+                      ? 'bg-[#009ACE] text-white'
+                      : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 flex-wrap justify-center">
+              <span className="text-[11px] text-[#8a8a8a] mr-1 font-medium shrink-0">Lang</span>
+              {([{ id: 'en', label: 'EN' }, { id: 'fr', label: 'FR' }, { id: 'de', label: 'DE' }] as const).map(lang => (
+                <button
+                  key={lang.id}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={() => setToolbarLanguage(lang.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    toolbarLanguage === lang.id
+                      ? 'bg-[#009ACE] text-white'
+                      : 'text-[#3E3D40] hover:bg-gray-100'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[9px] text-[#aaa]">Press H to hide</span>
+          </motion.div>
+        )}
 
         {/* Left side - JawSelector - stays in fixed position (hidden when Copilot active) */}
         <div
@@ -1372,7 +1774,12 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
             )}
 
             {/* Jaw Selector - 3 states: Upper active, Lower active, Both active */}
-            {(() => {
+            {uiVariant === 'facelift' ? (
+              <JawSelectorFacelift
+                currentJaw={currentJaw}
+                onJawChange={(jaw) => handleJawClick(jaw)}
+              />
+            ) : (() => {
               const activeTabForBite = tabs.find(tab => tab.id === activeTabId);
               const isBiteAvailableOnTab =
                 activeTabForBite?.label !== "Denture copy" &&
@@ -1440,15 +1847,15 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
                   >
                     {/* Background */}
                     <div className="absolute inset-0 rounded-[4px] bg-white" />
-                    {/* Scan line sweeping top → bottom */}
+                    {/* Scan line sweeping bottom → top */}
                     <AnimatePresence>
                       {isScanning && (
                         <motion.div
                           key="scan-line"
                           className="absolute left-0 right-0 h-[2px] bg-[#009ACE]/70 z-10"
                           style={{ boxShadow: '0 0 6px 2px rgba(0,154,206,0.4)' }}
-                          initial={{ top: '0%' }}
-                          animate={{ top: ['0%', '100%', '0%'] }}
+                          initial={{ bottom: '0%' }}
+                          animate={{ bottom: ['0%', '100%', '0%'] }}
                           transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
                         />
                       )}
@@ -1467,13 +1874,15 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
         </div>
         
         {/* Bottom left: Prep Edit Panel or Rectangle (hidden when any toolbar tool is active, except Prep Edit itself) */}
-        <div className={`absolute bottom-4 left-4 z-50 ${isAnyToolActive && !isPrepEditOpen ? 'hidden' : ''}`}>
+        <div className={`absolute bottom-4 left-4 z-50 ${(isAnyToolActive && !isPrepEditOpen) || isUndoPanelOpen ? 'hidden' : ''}`}>
           {isPrepEditOpen ? (
             <div className="w-[284px]">
               <PrepEditPanel />
             </div>
           ) : (
-            <Rectangle22322 />
+            <div style={{ width: 363, aspectRatio: '363/198' }}>
+              <Rectangle22322 />
+            </div>
           )}
         </div>
 
@@ -1485,84 +1894,103 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
             'top-[108px] right-4'
           }`}>
             <AnimatePresence>
-              {undoVariant === 1 && (
+              {/* T+6 and T+7 (the dropdown options) use the scanner-style panel */}
+              {usesScannerUndoPanel && (
+                <UndoToolScanner
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
+                  onUndo={() => handleUndoAction("undo")}
+                  onRedo={() => handleUndoAction("redo")}
+                  onAccept={() => handleUndoAction("accept")}
+                  onClose={() => undoPanelCloseRef.current?.()}
+                  explainer={undoTipMode ? {
+                    placement: undoPosition === 'under-toolbar' ? 'bottom' : 'top',
+                    variant: undoTipMode,
+                    onDismiss: dismissUndoTip,
+                  } : undefined}
+                  onShowExplainer={() => setUndoTipMode(undoTipShowsRef.current < UNDO_TIP_AUTO_SHOWS ? 'coach' : 'tooltip')}
+                  infoPanelMode={undoInfoPanelMode}
+                  onInfoPanelModeChange={setUndoInfoPanelMode}
+                />
+              )}
+              {!usesScannerUndoPanel && undoVariant === 1 && (
                 <UndoFilmstripChip
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                 />
               )}
-              {undoVariant === 2 && (
+              {!usesScannerUndoPanel && undoVariant === 2 && (
                 <UndoBorderlessChip
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                 />
               )}
-              {undoVariant === 3 && (
+              {!usesScannerUndoPanel && undoVariant === 3 && (
                 <UndoCompactBar
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                   onClose={() => undoPanelCloseRef.current?.()}
                 />
               )}
-              {undoVariant === 4 && (
+              {!usesScannerUndoPanel && undoVariant === 4 && (
                 <UndoLabeledList
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                   onClose={() => undoPanelCloseRef.current?.()}
                 />
               )}
-              {undoVariant === 5 && (
+              {!usesScannerUndoPanel && undoVariant === 5 && (
                 <UndoPill
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                 />
               )}
-              {undoVariant === 6 && (
+              {!usesScannerUndoPanel && undoVariant === 6 && (
                 <UndoIconsOnly
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                 />
               )}
-              {undoVariant === 7 && (
+              {!usesScannerUndoPanel && undoVariant === 7 && (
                 <UndoStacked
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                 />
               )}
-              {undoVariant === 8 && (
+              {!usesScannerUndoPanel && undoVariant === 8 && (
                 <UndoHorizontalStacked
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
                 />
               )}
-              {undoVariant === 9 && (
+              {!usesScannerUndoPanel && undoVariant === 9 && (
                 <UndoLabeledChip
-                  canUndo={revealStep > 1}
-                  canRedo={revealStep < TOTAL_REVEAL_STEPS}
+                  canUndo={undoHistory.canUndo}
+                  canRedo={undoHistory.canRedo}
                   onUndo={() => handleUndoAction("undo")}
                   onRedo={() => handleUndoAction("redo")}
                   onAccept={() => handleUndoAction("accept")}
@@ -1574,21 +2002,88 @@ export default function ScanPageMultiLayer({ patient, onBack, onHome, onNavigate
 
         {/* Scan Guidance 3D Viewer — always visible on scan page (copilot hides it) */}
         {!isCopilotActive && (
-          <div className="absolute inset-0 z-0" style={{ pointerEvents: !enableScanGuidance ? 'none' : 'auto' }}>
+          <div
+            className="absolute inset-0 z-0"
+            style={{ pointerEvents: 'auto' }}
+            onMouseEnter={handleModelHoverStart}
+            onMouseLeave={handleModelHoverEnd}
+            onMouseMove={handleModelMouseMove}
+          >
             <ScanGuidanceViewer
               resetTrigger={guidanceResetCounter}
-              guidanceMode={enableScanGuidance ? guidanceMode : 'fagwand-tiltnod3d'}
+              fillTrigger={guidanceFillCounter}
+              guidanceMode={guidanceMode}
               lockModel={lockModel}
               hideTopBar
-              showArrows={enableScanGuidance ? showArrows : false}
-              pauseAnimation={!enableScanGuidance && !(scanAssistEnabled && scanAssistActive)}
+              showArrows={(enableScanGuidance || guideScanActive) ? showArrows : false}
+              pauseAnimation={hideWandAnim || (uiVariant === 'facelift' ? (!guideScanActive && !feedbackActive) : (!enableScanGuidance && !guideScanActive && !feedbackActive && !(scanAssistEnabled && scanAssistActive)))}
               ghostMain={ghostMain}
               syncMain={syncMain}
-              hideMain={!enableScanGuidance ? (scanAssistEnabled && scanAssistActive) : hideMain}
+              hideMain={uiVariant === 'facelift' ? false : (!enableScanGuidance ? (scanAssistEnabled && scanAssistActive) : hideMain)}
               hideModel={hideModel}
               requireRightClick={enableScanGuidance}
               jaw={currentJaw || 'upper'}
+              feedbackMode={feedbackActive || guideScanActive}
+              revealDriven={uiVariant === 'facelift'}
+              coverageApi={viewerCoverageApi}
+              onCoverageApiReady={initFaceliftUndoDemo}
             />
+          </div>
+        )}
+
+        {/* Undo / redo flash overlay */}
+        {undoFlash && !isCopilotActive && (
+          <motion.div
+            key={undoFlashKey}
+            className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 1.1, times: [0, 0.08, 0.6, 1] }}
+          >
+            <div
+              className="absolute inset-0"
+              style={{
+                background: undoFlash.type === 'undo'
+                  ? 'radial-gradient(ellipse 60% 50% at 50% 50%, rgba(80,120,220,0.4) 0%, rgba(40,80,180,0.15) 60%, transparent 100%)'
+                  : undoFlash.type === 'accept'
+                  ? 'radial-gradient(ellipse 60% 50% at 50% 50%, rgba(0,180,100,0.35) 0%, rgba(0,140,70,0.12) 60%, transparent 100%)'
+                  : 'radial-gradient(ellipse 60% 50% at 50% 50%, rgba(0,180,230,0.4) 0%, rgba(0,130,200,0.15) 60%, transparent 100%)',
+              }}
+            />
+            <div
+              className="relative flex items-center gap-2"
+              style={{
+                background: 'rgba(0,0,0,0.58)',
+                backdropFilter: 'blur(8px)',
+                color: 'white',
+                fontFamily: 'Roboto, sans-serif',
+                fontSize: 14,
+                fontWeight: 500,
+                padding: '8px 18px',
+                borderRadius: 8,
+                boxShadow: '0 2px 12px rgba(0,0,0,0.3)',
+                letterSpacing: '0.01em',
+              }}
+            >
+              <span style={{ fontSize: 18 }}>
+                {undoFlash.type === 'undo' ? '↩' : undoFlash.type === 'accept' ? '✓' : '↪'}
+              </span>
+              <span>
+                {undoFlash.type === 'accept'
+                  ? 'Scan accepted'
+                  : `${undoFlash.type === 'undo' ? 'Removed' : 'Restored'} · ${undoFlash.jaw === 'upper' ? 'Upper' : undoFlash.jaw === 'lower' ? 'Lower' : 'Both'} jaw`
+                }
+              </span>
+            </div>
+          </motion.div>
+        )}
+
+        {/* Scan Feedback Viewfinder — bottom-left, visible when feedback mode is active */}
+        {feedbackActive && !isCopilotActive && !isUndoPanelOpen && (
+          <div className="absolute bottom-4 left-4 z-50 pointer-events-none" style={{ width: 363 }}>
+            <svg width="100%" viewBox="0 0 363 198" fill="none" preserveAspectRatio="none" style={{ display: 'block', borderRadius: 8 }}>
+              <path d="M0 8C0 3.58172 3.58172 0 8 0H355C359.418 0 363 3.58172 363 8V190C363 194.418 359.418 198 355 198H8C3.58173 198 0 194.418 0 190V8Z" fill="#363636" />
+            </svg>
           </div>
         )}
 

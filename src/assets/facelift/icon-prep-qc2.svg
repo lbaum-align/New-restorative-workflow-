@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Icons">
+<g id="Mask">
+<path id="Vector" d="M34 34.0083L32.4679 19.8075C32.3782 18.058 31.3541 16.7659 30.3333 17.0357C26.0779 18.1616 21.7018 18.1636 17.3333 17.0357C16.3089 16.7718 15.4657 18.0541 15.4029 19.8133L14 34.2624C18.5 38 30 38 34 34.0103V34.0083Z" fill="white" stroke="#3E3D40" stroke-width="1.5" stroke-miterlimit="10"/>
+<g id="Group 563029">
+<mask id="mask0_0_10215" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="13" y="17" width="22" height="16">
+<path id="Vector_2" d="M34 29.9058L32.4679 19.9652C32.3782 18.7406 31.3541 17.8362 30.3333 18.025C26.0779 18.8131 21.7018 18.8145 17.3333 18.025C16.3089 17.8403 15.4657 18.7379 15.4029 19.9693L14 30.0837C19.3333 32.6652 28.2788 32.6698 34 29.9072V29.9058Z" fill="#D9D9D9" stroke="#3E3D40" stroke-width="1.5" stroke-miterlimit="10"/>
+</mask>
+<g mask="url(#mask0_0_10215)">
+<ellipse id="Ellipse 620" cx="24" cy="18" rx="9" ry="6.63158" fill="#00ADEF"/>
+<ellipse id="Ellipse 619" cx="24" cy="17.2631" rx="8" ry="5.89474" fill="#FFCC02"/>
+<ellipse id="Ellipse 618" cx="24" cy="17.2631" rx="6" ry="4.42105" fill="#FF3355"/>
+</g>
+</g>
+</g>
+<path id="Vector_3" d="M34 34.1536L32.4679 19.7898C32.3782 18.0513 31.3541 16.7674 30.3333 17.0355C26.0779 18.1543 21.7018 18.1562 17.3333 17.0355C16.3089 16.7733 15.4657 18.0474 15.4029 19.7956L14 34.1536C19 38 28.2788 38.0752 34 34.1536Z" stroke="#3E3D40" stroke-width="1.5" stroke-miterlimit="10"/>
+</g>
+</svg>

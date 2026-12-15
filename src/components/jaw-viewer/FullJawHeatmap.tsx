@@ -2,47 +2,8 @@ import { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useJawGeo } from './jawPLYLoader';
-
-const OCCLUSOGRAM_COLORS: Array<{ t: number; rgb: [number, number, number] }> = [
-  { t: 0.000, rgb: [0.630, 0.035, 0.035] },
-  { t: 0.167, rgb: [0.970, 0.467, 0.100] },
-  { t: 0.333, rgb: [1.000, 0.900, 0.000] },
-  { t: 0.500, rgb: [0.200, 0.800, 0.000] },
-  { t: 0.667, rgb: [0.060, 0.960, 0.990] },
-  { t: 0.833, rgb: [0.005, 0.590, 0.925] },
-  { t: 1.000, rgb: [0.000, 0.000, 1.000] },
-];
-
-const PREP_REDUCTION_COLORS: Array<{ t: number; rgb: [number, number, number] }> = [
-  { t: 0.00, rgb: [0.600, 0.000, 0.000] },
-  { t: 0.08, rgb: [0.850, 0.100, 0.100] },
-  { t: 0.16, rgb: [1.000, 0.300, 0.100] },
-  { t: 0.25, rgb: [1.000, 0.550, 0.100] },
-  { t: 0.33, rgb: [1.000, 0.800, 0.000] },
-  { t: 0.42, rgb: [0.900, 1.000, 0.000] },
-  { t: 0.50, rgb: [0.700, 0.900, 0.000] },
-  { t: 0.58, rgb: [0.300, 0.850, 0.200] },
-  { t: 0.67, rgb: [0.100, 0.800, 0.400] },
-  { t: 0.75, rgb: [0.100, 0.700, 0.600] },
-  { t: 0.83, rgb: [0.100, 0.500, 0.900] },
-  { t: 0.92, rgb: [0.200, 0.300, 0.800] },
-  { t: 1.00, rgb: [0.100, 0.100, 0.700] },
-];
-
-function lerpColorScale(scale: Array<{ t: number; rgb: [number, number, number] }>, t: number): [number, number, number] {
-  t = Math.max(0, Math.min(1, t));
-  for (let i = 0; i < scale.length - 1; i++) {
-    if (t <= scale[i + 1].t) {
-      const frac = (t - scale[i].t) / (scale[i + 1].t - scale[i].t);
-      return [
-        scale[i].rgb[0] + (scale[i + 1].rgb[0] - scale[i].rgb[0]) * frac,
-        scale[i].rgb[1] + (scale[i + 1].rgb[1] - scale[i].rgb[1]) * frac,
-        scale[i].rgb[2] + (scale[i + 1].rgb[2] - scale[i].rgb[2]) * frac,
-      ];
-    }
-  }
-  return scale[scale.length - 1].rgb;
-}
+import { jawModels } from './jawModelPaths';
+import { interArchClearance, occColorIndex, occRgb, OCC_MAX_MM, type OccStep } from './occlusogram';
 
 type HeatmapMode = 'occlusgram' | 'prep-reduction';
 
@@ -53,6 +14,10 @@ interface FullJawHeatmapProps {
   scale?: number;
   active: boolean;
   mode: HeatmapMode;
+  /** Which arch this mesh is, so the occlusogram can find its vertices in the combined model. */
+  arch?: 'upper' | 'lower' | 'both';
+  /** Legend step (0.1 or 0.2 mm per color band). */
+  step?: OccStep;
 }
 
 export default function FullJawHeatmap({
@@ -62,10 +27,18 @@ export default function FullJawHeatmap({
   scale = 0.035,
   active,
   mode,
+  arch = 'both',
+  step = 0.1,
 }: FullJawHeatmapProps) {
   const rawGeometry = useJawGeo(url, '');
+  // Occlusogram: real clearance to the opposing arch, measured once on the combined model
+  const bothGeometry = useJawGeo(jawModels.both_arches, '');
+  const lowerGeometry = useJawGeo(jawModels.lower_treatment, '');
   const matRef = useRef<THREE.ShaderMaterial>(null);
-  const startTimeRef = useRef<number | null>(null);
+  // Stable uniforms: an inline object would be replaced on every re-render, but three.js keeps
+  // uploading the first one, so the overlay stayed at opacity 0 whenever the page re-rendered
+  // (e.g. every 50 ms during post-processing).
+  const uniforms = useMemo(() => ({ uOpacity: { value: 0 } }), []);
 
   const heatmapGeo = useMemo(() => {
     if (!rawGeometry) return new THREE.BufferGeometry();
@@ -84,7 +57,23 @@ export default function FullJawHeatmap({
     const heatColorArr = new Float32Array(count * 3);
     const heatAlphaArr = new Float32Array(count);
 
-    const colorScale = mode === 'occlusgram' ? OCCLUSOGRAM_COLORS : PREP_REDUCTION_COLORS;
+    if (mode === 'occlusgram') {
+      const lowerCount = lowerGeometry.attributes.position.count;
+      const clearance = interArchClearance(bothGeometry, lowerCount);
+      const offset = arch === 'upper' ? lowerCount : 0;
+      for (let i = 0; i < count; i++) {
+        const idx = occColorIndex(clearance[offset + i] ?? Infinity, step);
+        if (idx < 0) { heatAlphaArr[i] = 0; continue; }
+        const [r, g, b] = occRgb(idx);
+        heatColorArr[i * 3] = r;
+        heatColorArr[i * 3 + 1] = g;
+        heatColorArr[i * 3 + 2] = b;
+        heatAlphaArr[i] = 1;
+      }
+      geo.setAttribute('heatColor', new THREE.BufferAttribute(heatColorArr, 3));
+      geo.setAttribute('heatAlpha', new THREE.BufferAttribute(heatAlphaArr, 1));
+      return geo;
+    }
 
     for (let i = 0; i < count; i++) {
       const x = pos.getX(i);
@@ -121,21 +110,11 @@ export default function FullJawHeatmap({
       const noise2 = Math.cos(y * 0.5 + z * 0.2) * 0.1;
       const noise3 = Math.sin(x * 0.2 - z * 0.4 + 1.5) * 0.08;
 
-      let t: number;
-      if (mode === 'occlusgram') {
-        // Mix of radial and positional variation — spread across full color range
-        const cx = nx - 0.5;
-        const cy = ny - 0.5;
-        const radial = Math.sqrt(cx * cx + cy * cy) * 0.8;
-        const positional = ny * 0.35 + nx * 0.2;
-        t = radial * 0.4 + positional + noise1 + noise2 - 0.1;
-      } else {
-        // Spread across full range with hot spots
-        t = ny * 0.4 + nx * 0.25 + nzNorm * 0.15 + noise1 + noise2 + noise3 - 0.05;
-      }
-
+      // Spread across full range with hot spots
+      let t = ny * 0.4 + nx * 0.25 + nzNorm * 0.15 + noise1 + noise2 + noise3 - 0.05;
       t = Math.max(0, Math.min(1, t));
-      const rgb = lerpColorScale(colorScale, t);
+      // Reduction in mm on the same stepped Figma legend shown under the model (0 → 1.4 mm)
+      const rgb = occRgb(occColorIndex(t * OCC_MAX_MM, step));
 
       heatColorArr[i * 3] = rgb[0];
       heatColorArr[i * 3 + 1] = rgb[1];
@@ -146,20 +125,12 @@ export default function FullJawHeatmap({
     geo.setAttribute('heatColor', new THREE.BufferAttribute(heatColorArr, 3));
     geo.setAttribute('heatAlpha', new THREE.BufferAttribute(heatAlphaArr, 1));
     return geo;
-  }, [rawGeometry, mode]);
+  }, [rawGeometry, bothGeometry, lowerGeometry, mode, arch, step]);
 
+  // Full strength as soon as the tool is on (no time-based fade: it depended on frame cadence
+  // and could freeze part-way on slow GPUs, leaving the heatmap washed out).
   useFrame(() => {
-    if (!matRef.current) return;
-    if (!active) {
-      matRef.current.uniforms.uOpacity.value = 0;
-      startTimeRef.current = null;
-      return;
-    }
-    if (startTimeRef.current === null) {
-      startTimeRef.current = performance.now();
-    }
-    const elapsed = performance.now() - startTimeRef.current;
-    matRef.current.uniforms.uOpacity.value = Math.min(elapsed / 500, 1);
+    if (matRef.current) matRef.current.uniforms.uOpacity.value = active ? 1 : 0;
   });
 
   return (
@@ -194,7 +165,7 @@ export default function FullJawHeatmap({
             gl_FragColor = vec4(vHeatColor, uOpacity);
           }
         `}
-        uniforms={{ uOpacity: { value: 0 } }}
+        uniforms={uniforms}
         transparent
         depthWrite={false}
         depthTest={true}

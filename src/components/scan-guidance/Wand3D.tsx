@@ -25,31 +25,8 @@ const CLOSER_DEPTH = 380; // how far the wand pushes toward the model in the "ge
 const LIFT_Y = 0.057, LIFT_X = 0.037; // the keyframes also lift the wand by 5.7% / 3.7% of its height at the peak
 const PRIMARY = 0x009ace;
 const WAND_RADIUS_TOP = 17, WAND_RADIUS_BOTTOM = 38; // default corner radii (viewBox units) — the picker's Wand panel has sliders
-// Outline colour presets (3-stop gradients). All are saturated or dark enough to read on the light grey-blue canvas.
-const flat = (c: string) => [c, c, c];
-export const WAND_COLORS: Record<string, string[]> = {
-  // Gradients
-  primary:  ['#8fe0f8', '#29b0dc', '#009ace'],   // blue scale built on the primary #009ACE
-  ocean:    ['#4cc3ff', '#0a74da', '#0b3d91'],
-  lagoon:   ['#7cf0ff', '#16b8d8', '#0f6fb5'],
-  aurora:   ['#35f5c4', '#009ace', '#7a4dff'],
-  graphite: ['#6b7782', '#34414d', '#121a22'],
-  ink:      ['#3a4a73', '#1b2a49', '#0b1226'],
-  emerald:  ['#2fd9a0', '#0fa37f', '#0a6b6b'],
-  violet:   ['#a98bff', '#7a4dff', '#3d2bd1'],
-  sunset:   ['#ff9a5a', '#f2556f', '#b83280'],
-  // Flat (solid) colours
-  'flat-primary':  flat('#009ace'),
-  'flat-navy':     flat('#0b3d91'),
-  'flat-charcoal': flat('#2b3640'),
-  'flat-black':    flat('#10151b'),
-  'flat-slate':    flat('#5b6770'),
-  'flat-teal':     flat('#0e9aa7'),
-  'flat-emerald':  flat('#0fa37f'),
-  'flat-violet':   flat('#6e4bff'),
-  'flat-coral':    flat('#f2556f'),
-  'flat-amber':    flat('#e08a00'),
-};
+import { WAND_COLORS, ARROW_COLORS } from './wandColors';
+export { WAND_COLORS, ARROW_COLORS };
 function strokeColor(stops: THREE.Color[], u: number): THREE.Color {
   const x = Math.min(1, Math.max(0, u)) * (stops.length - 1);
   const i = Math.min(stops.length - 2, Math.floor(x));
@@ -200,7 +177,7 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
     const depth = 5, bevel = 4;
     const bodyMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uColor: { value: new THREE.Color(PRIMARY) } },
+      uniforms: { uColor: { value: new THREE.Color(PRIMARY) }, uAlpha: { value: 1 } },
       vertexShader: `
         varying vec3 vN; varying vec3 vV;
         void main(){
@@ -209,7 +186,7 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
-        uniform vec3 uColor; varying vec3 vN; varying vec3 vV;
+        uniform vec3 uColor; uniform float uAlpha; varying vec3 vN; varying vec3 vV;
         void main(){
           vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
           float fres = pow(1.0 - clamp(dot(n, vV), 0.0, 1.0), 2.0);
@@ -217,12 +194,17 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
           float spec = pow(max(dot(reflect(-L, n), vV), 0.0), 24.0);
           vec3 col = mix(uColor, vec3(1.0), 0.25 + spec * 0.6);
           float a = 0.015 + 0.2 * fres + 0.2 * spec;   // mostly see-through
-          gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+          gl_FragColor = vec4(col, clamp(a * uAlpha, 0.0, 1.0));
         }`,
     });
     const edgeMat = new LineMaterial({
       linewidth: 2.2, vertexColors: true, transparent: true, opacity: 0.95, resolution: new THREE.Vector2(CW, CH),
     });
+    // A thick line is drawn as many overlapping quads with round ends. With any transparency the overlaps blend twice and
+    // show up as a string of dots, so only the nearest fragment at each pixel may draw (strict depth test + depth write).
+    edgeMat.depthWrite = true;
+    edgeMat.depthTest = true;
+    edgeMat.depthFunc = THREE.LessDepth;
     const bodyGroup = new THREE.Group();
     content.add(bodyGroup);
     let builtKey = '';
@@ -279,15 +261,23 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       else { const open = withoutBottomEdge(outer); addLoop(open, capZ, false); if (!outlineOnly) addLoop(open, -capZ, false); }
       holes.forEach((h) => addLoop(h, capZ));
     };
-    const syncBody = () => {
+    // `stat`: the wand is shown still, without scan guidance — it has its own colour / style / opacity / line width.
+    const syncBody = (stat: boolean) => {
       const ds = document.documentElement.dataset;
       const rt = css('--wand-radius-top', WAND_RADIUS_TOP), rb = css('--wand-radius-bottom', WAND_RADIUS_BOTTOM);
       const bl = ds.wandBottom !== 'off';
-      const color = ds.wandColor && WAND_COLORS[ds.wandColor] ? ds.wandColor : 'primary';
-      const outlineOnly = ds.wandStyle === 'outline';
+      const colorKey = stat && ds.staticColor && ds.staticColor !== 'match' ? ds.staticColor : ds.wandColor;
+      const color = colorKey && WAND_COLORS[colorKey] ? colorKey : 'primary';
+      const styleKey = stat && ds.staticStyle && ds.staticStyle !== 'same' ? ds.staticStyle : ds.wandStyle;
+      const outlineOnly = styleKey === 'outline' || styleKey === 'ghost';
       if (`${rt}|${rb}|${bl}|${color}|${outlineOnly}` !== builtKey) buildBody(rt, rb, bl, color, outlineOnly);
-      // Arrows use the primary gradient unless set to match the wand's colour
-      const arrowStops = ds.arrowColor === 'match' ? WAND_COLORS[color] : WAND_COLORS.primary;
+      // Opacity and line width apply live; "ghost" is an outline at 60%
+      const op = (stat ? css('--wand-static-opacity', css('--wand-opacity', 1)) : css('--wand-opacity', 1)) * (styleKey === 'ghost' ? 0.6 : 1);
+      edgeMat.opacity = 0.95 * op;
+      edgeMat.linewidth = (stat ? css('--wand-static-stroke', css('--wand-stroke', 2.7)) : css('--wand-stroke', 2.7)) * 0.815;
+      bodyMat.uniforms.uAlpha.value = op;
+      // Arrows use the chosen preset (default: primary gradient) or match the wand's colour
+      const arrowStops = ds.arrowColor === 'match' ? WAND_COLORS[color] : ARROW_COLORS[ds.arrowColor ?? ''] ?? WAND_COLORS.primary;
       arrowMat.uniforms.uC0.value.set(arrowStops[0]);
       arrowMat.uniforms.uC1.value.set(arrowStops[1]);
       arrowMat.uniforms.uC2.value.set(arrowStops[2]);
@@ -360,6 +350,28 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       return m;
     });
 
+    // "Perspective" arrows (closer 5 / 6) — arrows laid along the depth axis, aimed from the window's corners at a vanishing
+    // point deep behind it, so they foreshorten and shrink like road arrows and say "move forward, closer to the model".
+    // Long arrows: each one is a lane that runs from near the viewer toward the model, not a short chevron.
+    const longArrow = makeRingArrow(1e6, 46, 'h', 170);
+    longArrow.bend(1, 0);
+    const DEPTH_NEAR = 120, DEPTH_FAR = -700;
+    const persMeshes = [0, 1].flatMap(() => CORNERS.map(([sx, sy]) => {
+      const from = new THREE.Vector3(sx * 82 * 1.3, sy * 133 * 1.3, DEPTH_NEAR);
+      const to = new THREE.Vector3(sx * 82 * 0.45, sy * 133 * 0.45, DEPTH_FAR);
+      const d = to.clone().sub(from).normalize();
+      const n = new THREE.Vector3(0, 0, 1).addScaledVector(d, -d.z).normalize();   // face the viewer as much as the direction allows
+      const m = new THREE.Mesh(longArrow.geo, arrowMat);
+      m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(d, new THREE.Vector3().crossVectors(n, d).normalize(), n));
+      m.scale.set(1, 1.5, 1.5);
+      m.userData = { from, to };
+      m.frustumCulled = false;
+      m.visible = false;
+      content.add(m);
+      return m;
+    }));
+    const placePers = (m: THREE.Object3D, t: number) => m.position.lerpVectors(m.userData.from, m.userData.to, t);
+
     // Two independent animations, each with its own clock, motion set and speed (picker → Wand panel).
     const MODES: Record<string, number[]> = { both: [0, 1, 2, 3], tilt: [0, 1], rock: [2, 3] };
     const clocks = { wand: 0, arrow: 0 };
@@ -371,7 +383,7 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       return { phase: list[k], u: c * list.length - k };
     };
     const css = (name: string, def: number) => { const v = parseFloat(document.documentElement.style.getPropertyValue(name)); return Number.isNaN(v) ? def : v; };
-    syncBody();
+    syncBody(false);
     const ease = (x: number) => x * x * (3 - 2 * x);
     const rad = Math.PI / 180;
     // Dev: lets the element picker select the 3D wand (clicking its body or arrows copies the wand's settings)
@@ -397,7 +409,11 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       const dt = Math.min(now - last, 100);
       last = now;
       const ds = document.documentElement.dataset;
-      syncBody();
+      // The picker's tab decides which look is shown while its panel is open (so each set can be edited and seen on its own);
+      // with the panel closed the app decides: guidance off → the still wand with its own look and no arrows.
+      const view = ds.wandView;
+      const stat = view === 'static' ? true : view === 'guided' ? false : !animateRef.current;
+      syncBody(stat);
 
       const el = document.getElementById('fagwand-main');
       if (el) {
@@ -411,7 +427,7 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       }
 
       // Wand animation — same keyframes as before: out to the peak and back, ease-in-out, 2s per phase.
-      const live = animateRef.current;
+      const live = animateRef.current && view !== 'static';
       if (!live) { clocks.wand = 0; clocks.arrow = 0; }   // the next animation starts from the beginning
       const arrowsOn = arrowsRef.current && live;
       const wandMode = live ? ds.wandMotion || 'both' : 'still';
@@ -420,15 +436,29 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       // Arrows follow the wand's motion unless set separately: tilt only → left/right, rock only → up/down.
       const arrowChoice = ds.arrowMotion && ds.arrowMotion !== 'auto' ? ds.arrowMotion : wandMode === 'still' ? 'both' : wandMode;
       const arrowStep = cycle('arrow', dt, arrowChoice, css('--arrow-speed', 1));
-      const CLOSER_MS = 3200, CLOSER2_MS = 4200;
-      if (wandMode === 'still') {
+      const CLOSER_MS = 3200, CLOSER2_MS = 4200, CLOSER3_MS = 3600, CLOSER4_MS = 3000, TUNNEL_MS = 2600;
+      const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
+      if (wandMode === 'still' || wandMode === 'closer6' || wandMode === 'closer7') {
+        // Still pose — closer 6 / 7 keep the wand's size and place fixed; only their arrows say "closer"
         rot.rotation.set(0, 0, 0);
         rot.position.set(ec.x, ec.y, 0);
-      } else if (wandMode === 'closer') {
+      } else if (wandMode === 'closer' || wandMode === 'closer5') {
         // Get closer: the wand pushes forward, away from the viewer toward the model (so it shrinks with perspective),
         // holds for a beat, then eases back.
         const c = (clocks.wand / CLOSER_MS) % 1;
         const a = c < 0.6 ? ease(c / 0.6) : c < 0.72 ? 1 : ease(1 - (c - 0.72) / 0.28);
+        rot.rotation.set(0, 0, 0);
+        rot.position.set(ec.x, ec.y, -CLOSER_DEPTH * a);
+      } else if (wandMode === 'closer3') {
+        // Get closer 03 — dive: a fast first push, a slower second push that overshoots deeper while the top leans in, hold, ease back.
+        const c = (clocks.wand / CLOSER3_MS) % 1;
+        const a = c < 0.25 ? 0.7 * easeOut(c / 0.25) : c < 0.5 ? 0.7 + 0.3 * ease((c - 0.25) / 0.25) : c < 0.72 ? 1 : ease(1 - (c - 0.72) / 0.28);
+        rot.rotation.set(-14 * a * rad, 0, 0);
+        rot.position.set(ec.x, ec.y, -CLOSER_DEPTH * 1.2 * a);
+      } else if (wandMode === 'closer4') {
+        // Get closer 04 — taps: three quick, shallow pushes toward the model, then a rest.
+        const c = (clocks.wand / CLOSER4_MS) % 1;
+        const a = c < 0.75 ? 0.5 * Math.sin(Math.PI * ((c % 0.25) / 0.25)) : 0;
         rot.rotation.set(0, 0, 0);
         rot.position.set(ec.x, ec.y, -CLOSER_DEPTH * a);
       } else if (wandMode === 'closer2') {
@@ -452,7 +482,55 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       meshH.visible = meshV.visible = false;
       closerMeshes.forEach((m) => { m.visible = false; });
       cornerMeshes.forEach((m) => { m.visible = false; });
-      if (arrowsOn && arrowChoice === 'closer2') {
+      persMeshes.forEach((m) => { m.visible = false; });
+      if (arrowsOn && arrowChoice === 'closer5') {
+        // Perspective arrows slide into the distance while the wand pushes in, then fade as it holds and returns.
+        const c = (clocks.arrow / CLOSER_MS) % 1;
+        const p = Math.min(c / 0.6, 1);
+        const fade = Math.min(1, c * 8) * (c < 0.6 ? 1 : Math.max(0, (0.75 - c) / 0.15));
+        persMeshes.slice(0, 4).forEach((m) => { placePers(m, 0.02 + 0.4 * easeOut(p)); m.scale.set(1, 1.5, 1.5); m.visible = true; });
+        arrowMat.uniforms.uOpacity.value = fade;
+      } else if (arrowsOn && arrowChoice === 'closer6') {
+        // Tunnel: two waves of perspective arrows keep flowing toward the vanishing point; each grows in, then shrinks away.
+        const base = clocks.arrow / TUNNEL_MS;
+        persMeshes.forEach((m, i) => {
+          const ph = (base + (i < 4 ? 0 : 0.5)) % 1;
+          placePers(m, 0.02 + 0.45 * ph);
+          const g = 0.3 + 0.7 * Math.sin(Math.PI * ph);
+          m.scale.set(1, 1.5 * g, 1.5 * g);
+          m.visible = true;
+        });
+        arrowMat.uniforms.uOpacity.value = 0.9;
+      } else if (arrowsOn && arrowChoice === 'closer7') {
+        // Static: the edge arrows sit still pointing at the window; only a slow fade shows they are live.
+        closerMeshes[0].position.set(115, 0, -20); closerMeshes[1].position.set(-115, 0, -20);
+        closerMeshes[2].position.set(0, 175, -20); closerMeshes[3].position.set(0, -175, -20);
+        closerMeshes.forEach((m) => { m.visible = true; });
+        arrowMat.uniforms.uOpacity.value = 0.7 + 0.25 * Math.sin((clocks.arrow / 1800) * Math.PI);
+      } else if (arrowsOn && arrowChoice === 'closer3') {
+        // Eight arrows — the four edge arrows and the four corner arrows — close in on the window centre together, then fade.
+        const c = (clocks.arrow / CLOSER3_MS) % 1;
+        const out = easeOut(Math.min(c / 0.5, 1));
+        const fade = Math.min(1, c * 8) * (c < 0.5 ? 1 : Math.max(0, (0.65 - c) / 0.15));
+        const dx = 150 - 85 * out, dy = 225 - 125 * out, k = 1.9 - 0.95 * out;
+        closerMeshes[0].position.set(dx, 0, -20); closerMeshes[1].position.set(-dx, 0, -20);
+        closerMeshes[2].position.set(0, dy, -20); closerMeshes[3].position.set(0, -dy, -20);
+        closerMeshes.forEach((m) => { m.visible = true; });
+        cornerMeshes.forEach((m, i) => { m.position.set(CORNERS[i][0] * 82 * k, CORNERS[i][1] * 133 * k, -20); m.visible = true; });
+        arrowMat.uniforms.uOpacity.value = fade;
+      } else if (arrowsOn && arrowChoice === 'closer4') {
+        // Three short pulses, one per tap: the edge arrows nudge toward the window and fade.
+        const c = (clocks.arrow / CLOSER4_MS) % 1;
+        if (c < 0.75) {
+          const pc = (c % 0.25) / 0.25;
+          const out = easeOut(pc);
+          const dx = 118 - 38 * out, dy = 178 - 58 * out;
+          closerMeshes[0].position.set(dx, 0, -20); closerMeshes[1].position.set(-dx, 0, -20);
+          closerMeshes[2].position.set(0, dy, -20); closerMeshes[3].position.set(0, -dy, -20);
+          closerMeshes.forEach((m) => { m.visible = true; });
+          arrowMat.uniforms.uOpacity.value = Math.sin(Math.PI * pc);
+        }
+      } else if (arrowsOn && arrowChoice === 'closer2') {
         // Two pulses, one per step: the corner arrows close in on the window centre, the second pulse goes nearer.
         const c = (clocks.arrow / CLOSER2_MS) % 1;
         const first = c < 0.3;
@@ -506,6 +584,7 @@ export default function Wand3D({ flipY = false, arrows = true, animate = true }:
       ringH.geo.dispose();
       ringV.geo.dispose();
       flatArrow.geo.dispose();
+      longArrow.geo.dispose();
       arrowMat.dispose();
       renderer.dispose();
       canvas.remove();

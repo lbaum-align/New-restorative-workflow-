@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { LayoutGroup } from 'motion/react';
 import { Patient } from './components/PatientList';
 import HomePage from './HomePage';
+import ToolbarExplorer from './flow/ToolbarExplorer';
 import PatientSearch from './flow/PatientSearch';
 import CreatePatient from './flow/CreatePatient';
 import RestoHome from './flow/RestoHome';
@@ -20,7 +21,7 @@ import MultiLayerView from './flow/MultiLayerView';
 import Summary from './flow/Summary';
 
 // Application entrypoint with full workflow support
-type View = 'home' | 'flow' | 'resto' | 'iteroHome' | 'patientDetails' | 'scanGuidance' | 'canvasTheme';
+type View = 'home' | 'flow' | 'resto' | 'iteroHome' | 'patientDetails' | 'scanGuidance' | 'canvasTheme' | 'toolbarExplorer';
 type FlowStep = 'search' | 'create' | 'scanning' | 'newScan' | 'scanMultiLayer' | 'multiLayerView' | 'summary';
 
 // Define scan layer type
@@ -154,7 +155,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentView, flowStep, selectedPatient]);
 
-  const handleNavigate = (destination: 'flow' | 'resto' | 'iteroHome' | 'scanGuidance' | 'canvasTheme') => {
+  const handleNavigate = (destination: 'flow' | 'resto' | 'iteroHome' | 'scanGuidance' | 'canvasTheme' | 'toolbarExplorer') => {
     if (destination === 'flow') {
       setCurrentView('iteroHome');
       setSelectedPatient(null);
@@ -348,6 +349,9 @@ export default function App() {
             }}
             patient={selectedPatient}
             onNavigateToMultiLayer={handleNavigateToMultiLayer}
+            onNavigateToView={handleNavigateToView}
+            onHome={handleBack}
+            uiVariant={uiVariant}
           />
         </LayoutGroup>
       );
@@ -415,6 +419,7 @@ export default function App() {
           <LayoutGroup>
             <NewScan
               onBack={handleFlowBack}
+              onHome={handleBack}
               onNext={handleNextInFlow}
               patient={selectedPatient}
               scanType={selectedScanType || ''}
@@ -536,6 +541,8 @@ export default function App() {
         />
       </LayoutGroup>
     );
+  } else if (currentView === 'toolbarExplorer') {
+    content = <ToolbarExplorer onBack={goHome} />;
   } else if (currentView === 'canvasTheme') {
     content = (
       <CanvasThemePage

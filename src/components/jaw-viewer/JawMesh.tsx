@@ -2,9 +2,10 @@ import '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useJawGeo } from './jawPLYLoader';
+import { applyStoneTexture } from '../scan-guidance/stoneTexture';
 
-const STONE_COLOR = new THREE.Color(0xe8e4dc);
-const STONE_SHEEN = new THREE.Color(0xf2f0ec);
+const STONE_COLOR = new THREE.Color(0xd6d4cf); // light neutral grey with a trace of warmth
+const STONE_SHEEN = new THREE.Color(0xeeece8);
 const GUM_SHEEN   = new THREE.Color(0xffeee6);
 
 interface JawMeshProps {
@@ -49,17 +50,19 @@ export default function JawMesh({
     >
       {monochrome ? (
         <meshPhysicalMaterial
+          onBeforeCompile={applyStoneTexture}
+          customProgramCacheKey={() => 'jaw-stone-texture-grey'}
           color={STONE_COLOR}
-          roughness={0.65}
+          roughness={0.5}
           metalness={0.0}
           side={THREE.DoubleSide}
-          clearcoat={0.08}
-          clearcoatRoughness={0.7}
-          reflectivity={0.2}
-          envMapIntensity={0.4}
+          clearcoat={0.12}
+          clearcoatRoughness={0.45}
+          reflectivity={0.3}
+          envMapIntensity={0.9}
           ior={1.4}
-          sheen={0.2}
-          sheenRoughness={0.8}
+          sheen={0.15}
+          sheenRoughness={0.7}
           sheenColor={STONE_SHEEN}
           transparent={isTransparent}
           opacity={opacity}

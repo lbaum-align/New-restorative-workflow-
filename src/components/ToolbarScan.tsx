@@ -66,10 +66,10 @@ export const groupItems = (id: ToolbarCategoryId) => TOOL_GROUPS.find(g => g.id 
  * Displayed option number → internal layout id. The layouts kept their original
  * ids; this table is the running order the options are presented in.
  */
-export const OPTION_BEHAVIOR: Record<number, number> = { 0: 0, 1: 8, 2: 11, 3: 9, 4: 4, 5: 1, 6: 2, 7: 12, 8: 6, 9: 10, 10: 3, 11: 13, 12: 14, 13: 15, 14: 16 };
+export const OPTION_BEHAVIOR: Record<number, number> = { 0: 0, 1: 8, 2: 11, 3: 9, 4: 4, 5: 1, 6: 2, 7: 12, 8: 6, 9: 10, 10: 3, 11: 13, 12: 14, 13: 15, 14: 16, 15: 17 };
 
-/** T+0 … T+14 */
-export type ToolbarMenuOption = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+/** T+0 … T+15 */
+export type ToolbarMenuOption = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 
 // Scan Assist icon: target/crosshair with wand hint
 const IconScanAssist = () => (

@@ -6,6 +6,10 @@ import { ToolbarView } from "../components/ToolbarView";
 import FaceliftHeader from "../components/facelift/FaceliftHeader";
 import MultiLayerPanelFacelift from "../components/facelift/MultiLayerPanelFacelift";
 import ToolbarViewFacelift from "../components/facelift/ToolbarViewFacelift";
+import OcclusogramScaleFacelift from "../components/facelift/OcclusogramScaleFacelift";
+import ReviewToolPanelFacelift from "../components/facelift/ReviewToolPanelFacelift";
+import { MarginLinePanelFacelift, TrimPanelFacelift, ToolHintFacelift } from "../components/facelift/ViewToolPanelsFacelift";
+import type { OccStep } from "../components/jaw-viewer/occlusogram";
 import PrepQcToast from "../components/PrepQcToast";
 import ToolHintToast from "../components/ToolHintToast";
 import FloatingColorPicker from "../components/FloatingColorPicker";
@@ -45,6 +49,11 @@ interface MultiLayerViewProps {
   uiVariant?: 'legacy' | 'facelift';
   onToggleUiVariant?: () => void;
 }
+
+// Prepped teeth offered by the margin line tool (FDI); module-level so the array is stable
+const MARGIN_TEETH = ['17', '16', '46', '47'];
+// Upper view (0) → upper preps, lower view (1) → lower preps, bite (2) → all
+const MARGIN_TEETH_BY_VIEW = [['17', '16'], ['46', '47'], MARGIN_TEETH];
 
 export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMultiLayer, onNavigateToView, onNavigateToSummary, onNavigateToRx, scannedLayers, scanType, selectedBiteOptions, canvasBg = '#E0EDF4', onCanvasBgChange, uiVariant = 'legacy', onToggleUiVariant }: MultiLayerViewProps) {
   // Determine if this is a crown workflow
@@ -135,6 +144,44 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
   const [isPrepQcToastVisible, setIsPrepQcToastVisible] = useState(false);
   const [toolbarSize, setToolbarSize] = useState({ width: 0, height: 0 });
   const [canvasWidth, setCanvasWidth] = useState(0);
+  // Facelift View tools
+  const [occlusogramStep, setOcclusogramStep] = useState<OccStep>(0.1);
+  const [marginTooth, setMarginTooth] = useState(MARGIN_TEETH[0]);
+  const marginTeeth = MARGIN_TEETH_BY_VIEW[selectedView] ?? MARGIN_TEETH;
+  useEffect(() => {
+    if (!marginTeeth.includes(marginTooth)) setMarginTooth(marginTeeth[0]);
+  }, [marginTeeth, marginTooth]);
+  // Teeth whose margin line is drawn on the 3D model (owned by the margin panel)
+  const [marginLineTeeth, setMarginLineTeeth] = useState<string[]>([]);
+  // Facelift toolbar box + hint width, so the hint can drop below the toolbar instead of covering it
+  const [faceliftToolbarBox, setFaceliftToolbarBox] = useState({ width: 0, height: 0 });
+  const faceliftToolbarObserver = useRef<ResizeObserver | null>(null);
+  const faceliftToolbarEl = useRef<HTMLDivElement | null>(null);
+  const measureFaceliftToolbar = useCallback(() => {
+    const el = faceliftToolbarEl.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setFaceliftToolbarBox(b => (b.width === width && b.height === height ? b : { width, height }));
+  }, []);
+  const faceliftToolbarRef = useCallback((el: HTMLDivElement | null) => {
+    faceliftToolbarObserver.current?.disconnect();
+    faceliftToolbarEl.current = el;
+    if (!el) return;
+    const ro = new ResizeObserver(measureFaceliftToolbar);
+    ro.observe(el);
+    faceliftToolbarObserver.current = ro;
+    measureFaceliftToolbar();
+  }, [measureFaceliftToolbar]);
+  // Width of the top-center stack (tool toast + post-processing bar), tracked as its content changes
+  const [faceliftHintWidth, setFaceliftHintWidth] = useState(0);
+  const faceliftHintObserver = useRef<ResizeObserver | null>(null);
+  const faceliftHintRef = useCallback((el: HTMLDivElement | null) => {
+    faceliftHintObserver.current?.disconnect();
+    if (!el) return;
+    const ro = new ResizeObserver(() => setFaceliftHintWidth(el.offsetWidth));
+    ro.observe(el);
+    faceliftHintObserver.current = ro;
+  }, []);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [showPlacementGuides, setShowPlacementGuides] = useState(false);
   // H hides the prototype panels (Prep QC options, jaw position, guides) to show the screen clean
@@ -365,6 +412,16 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
   const postProcessingBarPlace = placeTopCenter(POST_PROCESSING_BAR_WIDTH, prepQcToastOption);
   const prepQcToastPlace = placeTopCenter(PREP_QC_TOAST_WIDTH, prepQcToastOption);
 
+  // Toolbar collapse/expand animates without reliable ResizeObserver callbacks:
+  // re-measure it while the top-center stack (tool toast / post-processing bar) is on screen
+  const isFaceliftTopStackVisible = uiVariant === 'facelift' && (activeTool === 3 || activeTool === 5 || isPostProcessing);
+  useEffect(() => {
+    if (!isFaceliftTopStackVisible) return;
+    measureFaceliftToolbar();
+    const id = window.setInterval(measureFaceliftToolbar, 150);
+    return () => window.clearInterval(id);
+  }, [isFaceliftTopStackVisible, isToolbarCollapsed, measureFaceliftToolbar]);
+
   // Instruction toast while Trim (5) or Margin line (3) is active; it gives way to the bar and the Prep QC toast
   const toolHint =
     activeTool === 5 ? { title: 'Select the layer you want to trim', width: 390 } :
@@ -434,6 +491,9 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
               scannedLayers={effectiveLayers}
               layerStates={layerStates}
               onLayerStatesChange={setLayerStates}
+              selectedBiteOptions={selectedBiteOptions}
+              onBiteClick={handleBiteClick}
+              collapsed={activeTool === 3}
             />
           ) : (
             <MultiLayerOption2
@@ -459,17 +519,8 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
         
 
         {/* Post-processing Progress Bar - Top Center, aligned with panels */}
-        {isPostProcessing && (uiVariant === 'facelift' ? (
-          <div 
-            className="absolute top-4 left-1/2 transform -translate-x-1/2 z-10 w-[264px]"
-            style={{
-              opacity: postProcessingProgress >= 100 ? 0 : 1,
-              transition: 'opacity 0.5s ease',
-            }}
-          >
-            <ScanProgressBar progress={postProcessingProgress} label="Post processing" />
-          </div>
-        ) : (
+        {/* Facelift: the post-processing bar lives in the top-center stack below */}
+        {isPostProcessing && (uiVariant === 'facelift' ? null : (
           // Legacy UI: placed by the selected toast option, so it reacts to the toolbar expanding the same way
           <motion.div
             className={`absolute ${prepQcToastOption === 0 ? 'z-[5]' : 'z-10'}`}
@@ -482,8 +533,10 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
         ))}
         
         {/* ToolbarView - Top Right */}
-        <div className="absolute top-4 right-4 z-10">
+        <div className={uiVariant === 'facelift' ? "absolute top-4 right-4 bottom-4 z-10 flex flex-col items-end gap-4 pointer-events-none" : "absolute top-4 right-4 z-10"}>
           {uiVariant === 'facelift' ? (
+            <>
+            <div ref={faceliftToolbarRef} className="pointer-events-auto">
             <ToolbarViewFacelift
               activeTool={activeTool}
               isMonochromeActive={isMonochromeActive}
@@ -498,6 +551,14 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
               onToggleCollapse={() => setIsToolbarCollapsed(v => !v)}
               isDentures={scanType === "dentures"}
             />
+            </div>
+            {/* Review Tool → camera NIRI side panel */}
+            {activeTool === 1 && (
+              <div className="pointer-events-auto flex-1 min-h-0">
+                <ReviewToolPanelFacelift />
+              </div>
+            )}
+            </>
           ) : (
             <ToolbarView
               onActiveToolChange={setActiveTool}
@@ -527,9 +588,66 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
           </div>
         )}
 
-        {/* Trim / Margin line instruction toast */}
+        {/* Facelift top-center stack: tool instruction toast + post-processing bar.
+            Centered at the top; drops below the toolbar (16px gap) only when it would collide with it,
+            re-measured whenever the toolbar collapses/expands or the stack's content changes. */}
+        {isFaceliftTopStackVisible && (() => {
+          const EDGE_GAP = 16;
+          const toolbarLeft = canvasWidth - EDGE_GAP - faceliftToolbarBox.width;
+          const stackRight = (canvasWidth + faceliftHintWidth) / 2;
+          const top = stackRight + EDGE_GAP > toolbarLeft ? EDGE_GAP + faceliftToolbarBox.height + EDGE_GAP : EDGE_GAP;
+          return (
+            <div
+              className="absolute left-0 right-0 flex justify-center pointer-events-none"
+              style={{ zIndex: OVERLAY_Z, top, transition: 'top 0.2s ease-out' }}
+            >
+              <div ref={faceliftHintRef} className="flex flex-col items-center gap-[8px]">
+                {(activeTool === 3 || activeTool === 5) && (
+                  <motion.div key={`hint-${activeTool}`} className="pointer-events-auto" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
+                    <ToolHintFacelift>
+                      {activeTool === 3
+                        ? <>Tap on <span className="underline">tooth {marginTooth}</span> to detect the margin line.</>
+                        : 'Select the layer you want to trim'}
+                    </ToolHintFacelift>
+                  </motion.div>
+                )}
+                {isPostProcessing && (
+                  <div
+                    className="w-[264px] pointer-events-auto"
+                    style={{ opacity: postProcessingProgress >= 100 ? 0 : 1, transition: 'opacity 0.5s ease' }}
+                  >
+                    <ScanProgressBar progress={postProcessingProgress} label="Post processing" />
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Margin line / Trim panels — bottom left (facelift) */}
+        {/* Kept mounted so drawn margin lines survive closing the tool */}
+        {uiVariant === 'facelift' && (
+          <div className={`absolute bottom-4 left-4 z-20 ${activeTool === 3 ? '' : 'hidden'}`}>
+            <MarginLinePanelFacelift
+              teeth={marginTeeth}
+              tooth={marginTooth}
+              onToothChange={setMarginTooth}
+              onDone={() => setActiveTool(null)}
+              onLinesChange={setMarginLineTeeth}
+            />
+          </div>
+        )}
+        {uiVariant === 'facelift' && activeTool === 5 && (
+          <div className="absolute bottom-4 left-4 z-20">
+            <TrimPanelFacelift
+              layerLabel={trimSelectedLayer === 'pre-treatment' ? 'Pre-treatment' : 'Treatment scan'}
+              onClose={() => setActiveTool(null)}
+            />
+          </div>
+        )}
+
         <AnimatePresence>
-          {isToolHintVisible && toolHint && (
+          {uiVariant !== 'facelift' && isToolHintVisible && toolHint && (
             <motion.div
               key="tool-hint-toast"
               className="absolute"
@@ -772,6 +890,14 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
           </div>
         )}
 
+        {/* Occlusogram color scale — bottom center (facelift) */}
+        {/* Same Figma scale serves Prep QC reduction (mm), as in the View page frames */}
+        {uiVariant === 'facelift' && (isOcclusogramActive || isPrepQCActive) && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10">
+            <OcclusogramScaleFacelift step={occlusogramStep} onStepChange={setOcclusogramStep} />
+          </div>
+        )}
+
         {/* 3D Canvas — renders PLY jaw models based on view and layer states */}
         <div className="absolute inset-0">
           <Canvas
@@ -799,8 +925,11 @@ export default function MultiLayerView({ patient, onBack, onHome, onNavigateToMu
                 isOcclusogramActive={isOcclusogramActive}
                 occlusogramSelectedLayer={occlusogramSelectedLayer}
                 isPrepReductionActive={activeTool === 4}
+                occlusogramStep={occlusogramStep}
                 singleUpperPos={upperSinglePos}
                 showToothMarkers={showToothMarkers}
+                marginTeeth={marginLineTeeth}
+                marginSelectedTooth={activeTool === 3 ? marginTooth : undefined}
               />
             </Suspense>
           </Canvas>

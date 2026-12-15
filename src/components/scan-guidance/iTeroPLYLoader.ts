@@ -5,10 +5,48 @@ import * as THREE from 'three';
  * iTero files have a non-standard face format with an extra "object" int
  * before the vertex_indices list, and use signed int for face indices.
  */
-export function loadiTeroPLY(url: string): Promise<THREE.BufferGeometry> {
-  return fetch(url)
-    .then((res) => res.arrayBuffer())
-    .then((buffer) => parsePLY(buffer));
+export async function loadiTeroPLY(url: string, textureUrl?: string): Promise<THREE.BufferGeometry> {
+  const [buffer, pixels] = await Promise.all([
+    fetch(url).then((res) => res.arrayBuffer()),
+    textureUrl ? loadPixels(textureUrl) : Promise.resolve(null),
+  ]);
+  const geometry = parsePLY(buffer);
+  if (pixels) bakeTexture(geometry, pixels);
+  return geometry;
+}
+
+/**
+ * Raw iTero exports colour the scan with a texture atlas (per-face UVs + a JPG) instead of vertex colours.
+ * The scan viewer works with vertex colours, so the texture is sampled once into a `color` attribute.
+ */
+async function loadPixels(url: string): Promise<ImageData> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+function bakeTexture(geometry: THREE.BufferGeometry, pixels: ImageData) {
+  const uv = geometry.userData.vertexUV as Float32Array | undefined;
+  if (!uv) return;
+  delete geometry.userData.vertexUV;
+  const { width: w, height: h, data } = pixels;
+  const n = uv.length / 2;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const x = Math.min(w - 1, Math.max(0, Math.round(uv[i * 2] * (w - 1))));
+    const y = Math.min(h - 1, Math.max(0, Math.round((1 - uv[i * 2 + 1]) * (h - 1))));
+    const p = (y * w + x) * 4;
+    col[i * 3] = data[p] / 255;
+    col[i * 3 + 1] = data[p + 1] / 255;
+    col[i * 3 + 2] = data[p + 2] / 255;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
 
 interface PLYHeader {
@@ -134,6 +172,10 @@ function parseBinary(buffer: ArrayBuffer, header: PLYHeader): THREE.BufferGeomet
 
   // Read faces
   const indices: number[] = [];
+  // Per-face texture coordinates (raw iTero exports): kept per vertex, first face wins
+  const hasFaceUV = header.faceProperties.some((p) => p.name === 'texcoord');
+  const vertexUV = hasFaceUV ? new Float32Array(header.vertexCount * 2) : null;
+  const uvSet = hasFaceUV ? new Uint8Array(header.vertexCount) : null;
 
   for (let i = 0; i < header.faceCount; i++) {
     for (const prop of header.faceProperties) {
@@ -148,6 +190,21 @@ function parseBinary(buffer: ArrayBuffer, header: PLYHeader): THREE.BufferGeomet
         else if (countSize === 2) count = view.getUint16(offset, true);
         else count = view.getUint32(offset, true);
         offset += countSize;
+
+        if (prop.name === 'texcoord') {
+          // count floats: u0 v0 u1 v1 u2 v2 for the face's vertices, in order
+          const last = indices.length;
+          for (let j = 0; j < count; j++) {
+            const value = valueSize === 8 ? view.getFloat64(offset, true) : view.getFloat32(offset, true);
+            offset += valueSize;
+            if (!vertexUV || !uvSet) continue;
+            const v = indices[last - 3 + (j >> 1)];
+            if (v === undefined || uvSet[v] === 2) continue;
+            vertexUV[v * 2 + (j & 1)] = value;
+            if (j & 1) uvSet[v] = 2;
+          }
+          continue;
+        }
 
         const faceIndices: number[] = [];
         for (let j = 0; j < count; j++) {
@@ -193,5 +250,6 @@ function parseBinary(buffer: ArrayBuffer, header: PLYHeader): THREE.BufferGeomet
   }
 
   geometry.computeVertexNormals();
+  if (vertexUV) geometry.userData.vertexUV = vertexUV;
   return geometry;
 }

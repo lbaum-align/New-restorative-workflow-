@@ -28,3 +28,17 @@ npm-debug.log*
 # Netlify
 .netlify/
 netlify-edge-functions/
+
+# Local-only files
+video/
+*.bak
+weekly-report-*.md
+scan-facelift-handoff/
+
+# iTero case data (patient / dentist info) — keep only meshes + textures
+src/assets/3d-models/iTero_Export_331135887/Rx_*
+src/assets/3d-models/iTero_Export_331135887/iTero_Rx_*
+src/assets/3d-models/iTero_Export_331135887/itero_export_*
+src/assets/3d-models/iTero_Export_331135887/itero_element_logo.png
+src/assets/3d-models/iTero_Export_331135887/*#*
+src/assets/3d-models/iTero_Export_331135887/upper_jaw_pretreatment*

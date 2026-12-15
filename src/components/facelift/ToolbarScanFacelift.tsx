@@ -123,25 +123,27 @@ const IconMenuDelete = () => (
 );
 
 const IconPrepEditFacelift = () => (
-  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <mask id="mask0_pe_fl" style={{ maskType: "alpha" }} maskUnits="userSpaceOnUse" x="2" y="2" width="44" height="44">
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink">
+    <mask id="pe2_mask0" style={{ maskType: "alpha" }} maskUnits="userSpaceOnUse" x="2" y="2" width="44" height="44">
       <circle cx="24" cy="24" r="22" fill="#D9D9D9"/>
     </mask>
-    <g mask="url(#mask0_pe_fl)">
-      <rect x="2.91699" y="29.5835" width="44.9167" height="16.5" fill="#FFD6D6"/>
+    <g mask="url(#pe2_mask0)">
+      <rect x="2.91699" y="29.5833" width="44.9167" height="16.5" fill="#FFD6D6"/>
     </g>
-    <mask id="mask1_pe_fl" style={{ maskType: "alpha" }} maskUnits="userSpaceOnUse" x="8" y="8" width="30" height="29">
-      <path d="M8.5 8L38 13.5L11 36.5L8.5 8Z" fill="#D9D9D9"/>
+    <path d="M36 34.2604L34.1615 16.5093C34.0538 14.3225 32.825 12.7074 31.6 13.0446C26.4934 14.452 21.2422 14.4545 16 13.0446C14.7707 12.7148 13.7589 14.3176 13.6835 16.5167L12 34.578C19 38 27 38.5 36 34.2628V34.2604Z" fill="white"/>
+    <path d="M35.8851 33.151L36 34.2604V34.261M35.6553 30.9321L35.4255 28.7132M35.1956 26.4943L34.9658 24.2754M34.736 22.0565L34.5062 19.8377M34.2764 17.6188L34.1615 16.5093C34.1406 16.0857 34.0777 15.6835 33.9809 15.3128M32.7474 13.2804C32.3896 13.03 31.9946 12.936 31.6 13.0446C31.2821 13.1322 30.9635 13.2144 30.6445 13.2912M28.7116 13.6883C28.0616 13.7993 27.4097 13.8879 26.7564 13.9541M24.7875 14.0858C24.1309 14.1072 23.473 14.1061 22.8143 14.0827M20.8458 13.946C20.1946 13.8788 19.5428 13.7898 18.8907 13.679M16.9568 13.2863C16.6379 13.2109 16.3189 13.1304 16 13.0446C15.5991 12.9371 15.2213 13.035 14.8916 13.2922M13.8211 15.346C13.7452 15.7091 13.6977 16.1023 13.6835 16.5167L13.5994 17.4197M13.431 19.2259L13.2626 21.032M13.0943 22.8381L12.9259 24.6443M12.7576 26.4504L12.5892 28.2566M12.4209 30.0627L12.2525 31.8688M12.0842 33.675L12 34.578C12.3112 34.7302 12.6245 34.8766 12.9397 35.017M14.8634 35.7903C15.5145 36.0239 16.1737 36.2321 16.8408 36.4136M18.8621 36.8759C19.5384 37.0015 20.2225 37.0997 20.9144 37.1692M22.9839 37.2897C23.6674 37.3009 24.3583 37.2841 25.0565 37.2383M27.119 37.0202C27.7919 36.9223 28.4713 36.7975 29.1573 36.6447M31.1645 36.1227C31.8143 35.9296 32.4698 35.7116 33.131 35.4678M35.0551 34.692C35.3688 34.5547 35.6838 34.4117 36 34.2628V34.2622" strokeWidth="1.5" strokeMiterlimit="10" stroke="#3E3D40"/>
+    <use xlinkHref="#pe2_stroke0" fill="#408DC1"/>
+    <use xlinkHref="#pe2_stroke1" fill="#408DC1"/>
+    <mask id="pe2_stroke2" maskUnits="userSpaceOnUse" x="19.917" y="9.91675" width="24" height="24" fill="black">
+      <rect fill="white" x="19.917" y="9.91675" width="24" height="24"/>
+      <use xlinkHref="#pe2_stroke0"/>
+      <use xlinkHref="#pe2_stroke1"/>
     </mask>
-    <g mask="url(#mask1_pe_fl)">
-      <path d="M36 34.2605L34.1615 16.5094C34.0538 14.3226 32.725 13.1629 31.5 13.5C26.3934 14.9074 21.2422 14.9099 16 13.5C14.7707 13.1702 13.5753 14.3103 13.5 16.5094L12.5 34.5C19.5 37.922 27 38.5 36 34.2629V34.2605Z" fill="#00ADEF" fillOpacity="0.5" stroke="#0067AC" strokeWidth="2" strokeMiterlimit="10" strokeDasharray="3 3"/>
-    </g>
-    <mask id="mask2_pe_fl" style={{ maskType: "alpha" }} maskUnits="userSpaceOnUse" x="8" y="10" width="31" height="29">
-      <path d="M37 39L8.50001 39L38.5 10.5L37 39Z" fill="#D9D9D9"/>
-    </mask>
-    <g mask="url(#mask2_pe_fl)">
-      <path d="M36 34.2604L34.1615 16.5093C34.0538 14.3225 32.825 12.7074 31.6 13.0446C26.4934 14.452 21.2422 14.4545 16 13.0446C14.7707 12.7148 13.5753 14.3103 13.5 16.5093L12 34.578C19 38 27 38.5 36 34.2628V34.2604Z" fill="white" stroke="#3E3D40" strokeWidth="1.5" strokeMiterlimit="10"/>
-    </g>
+    <path d="M25.3971 24.7776C24.7752 25.435 24.249 26.1777 23.834 26.9818L22.0526 30.6809C21.7238 31.3613 22.0142 31.6488 22.6936 31.323L26.3928 29.5405C27.1969 29.1246 27.9386 28.5985 28.597 27.9765L38.7333 17.8402L35.5334 14.6403L25.3971 24.7776ZM41.0595 13.5776L39.7984 12.3164C39.5406 12.0605 39.1917 11.9167 38.8285 11.9167C38.4653 11.9167 38.1165 12.0605 37.8587 12.3164L36.1797 13.9954L39.3796 17.1952L41.0586 15.5162C41.3144 15.2584 41.4582 14.9106 41.4582 14.5474C41.4582 14.1842 41.3154 13.8354 41.0595 13.5776Z" strokeWidth="3" stroke="white" mask="url(#pe2_stroke2)"/>
+    <defs>
+      <path id="pe2_stroke0" d="M25.3971 24.7776C24.7752 25.435 24.249 26.1777 23.834 26.9818L22.0526 30.6809C21.7238 31.3613 22.0142 31.6488 22.6936 31.323L26.3928 29.5405C27.1969 29.1246 27.9386 28.5985 28.597 27.9765L38.7333 17.8402L35.5334 14.6403L25.3971 24.7776Z"/>
+      <path id="pe2_stroke1" d="M41.0595 13.5776L39.7984 12.3164C39.5406 12.0605 39.1917 11.9167 38.8285 11.9167C38.4653 11.9167 38.1165 12.0605 37.8587 12.3164L36.1797 13.9954L39.3796 17.1952L41.0586 15.5162C41.3144 15.2584 41.4582 14.9106 41.4582 14.5474C41.4582 14.1842 41.3154 13.8354 41.0595 13.5776Z"/>
+    </defs>
   </svg>
 );
 
@@ -215,6 +217,8 @@ const T7_MORE_TOOLS = HIDDEN_TOOLS.filter(t => t.id === "delete-segment");
 
 interface ToolbarScanFaceliftProps {
   activeTool: number | null;
+  /** Every tool that is on (several can be at once); falls back to `activeTool` */
+  activeTools?: number[];
   onToolClick: (index: number) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -224,6 +228,8 @@ interface ToolbarScanFaceliftProps {
   onGuideScanChange?: (active: boolean) => void;
   /** When true, forces "guide-scan" into the active hidden tools (controlled by settings) */
   guideScanEnabled?: boolean;
+  /** Swap lives elsewhere (the layer tabs) */
+  hideSwap?: boolean;
   /** Called when the "Scan feedback" hidden tool is toggled on or off */
   onFeedbackChange?: (active: boolean) => void;
   /**
@@ -271,6 +277,7 @@ const TOOLBAR_LABELS: Record<'en' | 'fr' | 'de', Record<string, string>> = {
 
 export default function ToolbarScanFacelift({
   activeTool,
+  activeTools,
   onToolClick,
   isCollapsed,
   onToggleCollapse,
@@ -278,19 +285,22 @@ export default function ToolbarScanFacelift({
   menuOption = 1 as ToolbarMenuOption,
   onGuideScanChange,
   onFeedbackChange,
-  guideScanEnabled,
+  guideScanEnabled, hideSwap = false,
   labelFontSize = 14,
   language = 'en',
 }: ToolbarScanFaceliftProps) {
+  const isToolOn = (id: number) => (activeTools ? activeTools.includes(id) : activeTool === id);
   const tl = TOOLBAR_LABELS[language];
   const labelLetterSpacing = labelFontSize <= 12 ? "0.04em" : "0.01em";
   // Displayed option number → the layout it renders
   const rawBehavior = OPTION_BEHAVIOR[menuOption] ?? menuOption;
   // Layout 12 is layout 2's dropdown with Undo moved into it; otherwise the two are the same
   const undoInMenu = rawBehavior === 12 || rawBehavior === 13;
-  // rawBehavior 13 = labels-always-on variant: has collapse button, labels visible when expanded, no Show labels toggle
-  const labelsWithCollapse = rawBehavior === 13;
-  const behavior = undoInMenu ? 2 : rawBehavior;
+  // rawBehavior 17 = T+15: T+11's layout, but Undo stays inline in the toolbar and is absent from the dropdown
+  const undoInToolbarVariant = rawBehavior === 17;
+  // rawBehavior 13/17 = labels-always-on variant: has collapse button, labels visible when expanded, no Show labels toggle
+  const labelsWithCollapse = rawBehavior === 13 || rawBehavior === 17;
+  const behavior = (undoInMenu || undoInToolbarVariant) ? 2 : rawBehavior;
   const [hiddenMenuOpen, setHiddenMenuOpen] = useState(labelsWithCollapse ? !isCollapsed : false);
   // Hidden tools toggle independently — appliance scan and saliva detection can both be on
   const [activeHiddenTools, setActiveHiddenTools] = useState<string[]>([]);
@@ -377,14 +387,15 @@ export default function ToolbarScanFacelift({
     { id: 4, Icon: () => <IconsSwapScans />,          label: tl.swap      },
     { id: 5, Icon: () => <IconUndoFacelift />,        label: tl.undo      },
   ]
+    .filter(t => !(t.id === 4 && hideSwap))
     // T+7/T+11: Undo lives only in the dropdown; T+6/T+12/T+13: Undo lives only in the More menu
     .filter(t => !(t.id === 5 && (undoInMenu || rawBehavior === 2 || rawBehavior === 14 || rawBehavior === 15 || rawBehavior === 16)))
-    .filter(t => !(t.id === 1 && (rawBehavior === 2 || rawBehavior === 12 || rawBehavior === 13)));
+    .filter(t => !(t.id === 1 && (rawBehavior === 2 || rawBehavior === 12 || rawBehavior === 13 || rawBehavior === 17)));
 
   // ─── T+6: category tabs + per-category tools ───────────────────────────────
   const categoryHasActiveTool = (category: ToolbarCategoryId) =>
     groupItems(category).some(item =>
-      typeof item === "number" ? activeTool === item : isHiddenToolActive(item),
+      typeof item === "number" ? isToolOn(item) : isHiddenToolActive(item),
     );
 
   const renderToggleTool = (
@@ -399,7 +410,7 @@ export default function ToolbarScanFacelift({
         onClick={onClick}
         title={label}
         className="w-[60px] h-[60px] rounded-[8px] flex items-center justify-center transition-colors"
-        style={{ background: isActive ? "rgba(0,154,206,0.15)" : "transparent" }}
+        style={{ background: isActive ? "#8ADAFF" : "transparent" }}
       >
         <div className="w-[48px] h-[48px] flex items-center justify-center">{icon}</div>
       </button>
@@ -442,7 +453,7 @@ export default function ToolbarScanFacelift({
         if (typeof item === "number") {
           const tool = tools.find(t => t.id === item);
           return tool
-            ? renderToggleTool(`tool-${tool.id}`, tool.label, <tool.Icon />, activeTool === tool.id, () => onToolClick(tool.id))
+            ? renderToggleTool(`tool-${tool.id}`, tool.label, <tool.Icon />, isToolOn(tool.id), () => onToolClick(tool.id))
             : null;
         }
         const tool = findHiddenTool(item);
@@ -547,8 +558,8 @@ export default function ToolbarScanFacelift({
 
   // ─── T+7: split tool (Prep edit / Trim) ───────────────────────────
   const isSplitToolActive = (id: SplitToolId) => {
-    if (id === "prep-edit") return activeTool === 2;
-    if (id === "swap") return activeTool === 3;
+    if (id === "prep-edit") return isToolOn(2);
+    if (id === "swap") return isToolOn(3);
     return isHiddenToolActive(id);
   };
 
@@ -559,8 +570,8 @@ export default function ToolbarScanFacelift({
       onToolClick(id === "prep-edit" ? 2 : 3);
       return;
     }
-    if (activeTool === 2) onToolClick(2);
-    if (activeTool === 3) onToolClick(3);
+    if (isToolOn(2)) onToolClick(2);
+    if (isToolOn(3)) onToolClick(3);
     toggleHiddenTool(id);
   };
 
@@ -579,7 +590,7 @@ export default function ToolbarScanFacelift({
             onClick={() => toggleSplitTool(current.id)}
             title={current.label}
             className="w-[60px] h-[60px] rounded-[10px] flex items-center justify-center transition-all duration-200 active:scale-95 active:shadow-inner"
-            style={{ background: isActive ? "rgba(0,154,206,0.15)" : "transparent" }}
+            style={{ background: isActive ? "#8ADAFF" : "transparent" }}
           >
             <div className="w-[48px] h-[48px] flex items-center justify-center">{current.icon}</div>
           </button>
@@ -739,7 +750,7 @@ export default function ToolbarScanFacelift({
             .map(item => {
               const tool = tools.find(t => t.id === item);
               return tool
-                ? railRow(`rail-${tool.id}`, tool.label, <tool.Icon />, activeTool === tool.id, () => onToolClick(tool.id))
+                ? railRow(`rail-${tool.id}`, tool.label, <tool.Icon />, isToolOn(tool.id), () => onToolClick(tool.id))
                 : null;
             })}
         </Fragment>
@@ -773,7 +784,7 @@ export default function ToolbarScanFacelift({
       <button
         onClick={() => setHiddenMenuOpen(o => !o)}
         title="More"
-        className={`w-[60px] h-[60px] rounded-[8px] flex items-center justify-center transition-colors ${hiddenMenuOpen ? "bg-[rgba(0,154,206,0.15)]" : "hover:bg-black/5"}`}
+        className={`w-[60px] h-[60px] rounded-[8px] flex items-center justify-center transition-colors ${hiddenMenuOpen ? "bg-[#8ADAFF]" : "hover:bg-black/5"}`}
       >
         <div className="w-[48px] h-[48px] flex items-center justify-center">
           <MoreVertical className="size-6 text-[#3e3d40]" strokeWidth={2} />
@@ -807,7 +818,7 @@ export default function ToolbarScanFacelift({
           <label className="flex items-center gap-3 px-4 w-full cursor-pointer hover:bg-gray-50 transition-colors duration-150" style={{ height: 52 }}>
             <IconScanFeedbackMenu />
             <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap" style={{ fontFamily: "Roboto, sans-serif", fontWeight: 400, fontSize: 17, lineHeight: "24px", color: "#121212" }}>{tl.feedbackScan}</span>
-            <Switch checked={activeTool === 1} onCheckedChange={() => onToolClick(1)} className="data-[state=checked]:bg-[#009ACE]" />
+            <Switch checked={isToolOn(1)} onCheckedChange={() => onToolClick(1)} className="data-[state=checked]:bg-[#009ACE]" />
           </label>
           {VERTICAL_MENU_TOGGLES.map(item => {
             const config = CORNER_TOGGLES.find(t => t.id === item.id) ?? { onWhenActive: true };
@@ -848,7 +859,7 @@ export default function ToolbarScanFacelift({
           .map(item => {
             const tool = tools.find(t => t.id === item);
             if (!tool) return null;
-            const isActive = activeTool === tool.id;
+            const isActive = isToolOn(tool.id);
             return (
               <div key={`t13-label-${tool.id}`} className="flex items-center justify-center shrink-0" style={{ width: 60 }}>
                 <span style={{ fontFamily: "Roboto, sans-serif", fontSize: 11, fontWeight: isActive ? 600 : 400, color: isActive ? "#009ACE" : "#6b6b6b", letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 56 }}>
@@ -949,7 +960,7 @@ export default function ToolbarScanFacelift({
                     .map(item => tools.find(t => t.id === item))
                     .filter((t): t is NonNullable<typeof t> => !!t)
                     .map(tool => {
-                      const isActive = activeTool === tool.id;
+                      const isActive = isToolOn(tool.id);
                       return (
                         <div key={`legend-${tool.id}`} className="flex items-center gap-3 px-3" style={{ height: 44 }}>
                           <div className="shrink-0 flex items-center justify-center overflow-hidden" style={{ width: 32, height: 32 }}>
@@ -1054,7 +1065,7 @@ export default function ToolbarScanFacelift({
                 <label className="flex items-center gap-3 px-4 w-full cursor-pointer hover:bg-gray-50 transition-colors duration-150" style={{ height: 52 }}>
                   <IconScanFeedbackMenu />
                   <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap" style={{ fontFamily: "Roboto, sans-serif", fontWeight: 400, fontSize: 17, lineHeight: "24px", color: "#121212" }}>{tl.feedbackScan}</span>
-                  <Switch checked={activeTool === 1} onCheckedChange={() => onToolClick(1)} className="data-[state=checked]:bg-[#009ACE]" />
+                  <Switch checked={isToolOn(1)} onCheckedChange={() => onToolClick(1)} className="data-[state=checked]:bg-[#009ACE]" />
                 </label>
                 {VERTICAL_MENU_TOGGLES.map(item => {
                   const config = CORNER_TOGGLES.find(t => t.id === item.id) ?? { onWhenActive: true };
@@ -1216,13 +1227,13 @@ export default function ToolbarScanFacelift({
             ))}
         </AnimatePresence>
 
-        {/* T+1 & T+2 divider trigger — hidden in T+11 (collapse button opens menu instead) */}
+        {/* T+1 & T+2 divider trigger — hidden in T+11 and T+15 (collapse button opens menu instead) */}
         {(behavior === 1 || (behavior === 2 && !labelsWithCollapse) || behavior === 4 || behavior === 5) && triggerButtonDivider}
 
         {/* T+7: appliance scan + saliva detection are always in the toolbar */}
         {behavior === 7 && T7_DEFAULT_TOOLS.map(tool => renderHiddenToolToggle(tool))}
 
-        {/* Collapse button — T+7 only (behavior 2, undoInMenu) has no collapse; T+6 and T+11 do */}
+        {/* Collapse button — T+7 only (behavior 2, undoInMenu) has no collapse; T+6, T+11 and T+15 do */}
         {behavior !== 6 && (behavior !== 2 || labelsWithCollapse || !undoInMenu) && (
         <motion.div
           className="self-stretch flex items-center justify-center"
@@ -1265,13 +1276,13 @@ export default function ToolbarScanFacelift({
               transition={{ duration: 0.18, ease: [0, 0, 1, 1] }}
             >
               {/* ── More tools (with persistent toggles) ────────── */}
-              {(rawBehavior === 2 || rawBehavior === 12 || rawBehavior === 13) && (
+              {(rawBehavior === 2 || rawBehavior === 12 || rawBehavior === 13 || rawBehavior === 17) && (
                 <label className="flex items-center gap-3 px-4 w-full cursor-pointer hover:bg-gray-50 transition-colors duration-150" style={{ height: 52 }}>
                   <IconScanFeedbackMenu />
                   <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap" style={{ fontFamily: "Roboto, sans-serif", fontWeight: 400, fontSize: 17, lineHeight: "24px", color: "#121212" }}>
                     {tl.feedbackScan}
                   </span>
-                  <Switch checked={activeTool === 1} onCheckedChange={() => onToolClick(1)} className="data-[state=checked]:bg-[#009ACE]" />
+                  <Switch checked={isToolOn(1)} onCheckedChange={() => onToolClick(1)} className="data-[state=checked]:bg-[#009ACE]" />
                 </label>
               )}
               {VERTICAL_MENU_TOGGLES.map(item => {

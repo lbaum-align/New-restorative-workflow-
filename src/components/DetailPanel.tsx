@@ -5,6 +5,41 @@ import MaterialDropdown from "./MaterialDropdown";
 import ShadeSystemDropdown from "./ShadeSystemDropdown";
 import BodyDropdown from "./BodyDropdown";
 import AdditionalInfoModal from "./AdditionalInfoModal";
+import { fl, flField, flFieldText, FACELIFT_TREATMENT_STYLE } from "./facelift/faceliftStyles";
+import iconChevronDownFl from "../assets/facelift/rx/chevron-down.svg";
+import iconDeleteFl from "../assets/facelift/rx/delete.svg";
+import iconAddEmptyFl from "../assets/facelift/rx/add-empty.svg";
+
+/** Facelift header: treatment badge, "Tooth #17" title + delete, divider */
+function FaceliftHeaderSection({ tooth, badgeLabel, onDelete }: { tooth: string; badgeLabel: string; onDelete?: () => void }) {
+  const badgeColor = FACELIFT_TREATMENT_STYLE[badgeLabel]?.strong ?? getIndicationColor(badgeLabel);
+  return (
+    <div className="flex flex-col gap-[12px] w-full" style={{ fontFamily: fl.font }}>
+      <div className="flex flex-col gap-[8px] items-start w-full">
+        <span
+          className="px-[8px] py-[4px] rounded-[4px] text-white"
+          style={{ background: badgeColor, border: "1px solid rgba(0,0,0,0.04)", fontSize: 18, lineHeight: "28px" }}
+        >
+          {badgeLabel}
+        </span>
+        <div className="flex items-start gap-[14px] w-full">
+          <p className="flex-1 min-w-0 font-medium" style={{ fontSize: 20, lineHeight: "32px", color: fl.textPrimary }}>
+            {tooth}
+          </p>
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label="Delete indication"
+            className="size-[32px] flex items-center justify-center rounded-[8px] hover:bg-[#f4f4f4] transition-colors shrink-0"
+          >
+            <img src={iconDeleteFl} alt="" width={24} height={24} />
+          </button>
+        </div>
+      </div>
+      <div className="h-px w-full" style={{ background: fl.borderSubtle }} />
+    </div>
+  );
+}
 
 // Map indication labels to their colors
 function getIndicationColor(indication: string): string {
@@ -117,7 +152,8 @@ function CaretDown() {
   );
 }
 
-function Dropdown({ label, onClick, isExpanded = false, onSelect, selectedValue, isLast = false }: { 
+function Dropdown({ label, onClick, isExpanded = false, onSelect, selectedValue, isLast = false, facelift = false }: { 
+  facelift?: boolean;
   label: string; 
   onClick?: () => void; 
   isExpanded?: boolean;
@@ -132,6 +168,26 @@ function Dropdown({ label, onClick, isExpanded = false, onSelect, selectedValue,
   
   return (
     <div className="content-stretch flex flex-col items-start relative shrink-0 w-full">
+      {facelift ? (
+        <button
+          type="button"
+          data-name="Dropdown"
+          onClick={onClick}
+          style={{ ...flField({ focused: isExpanded }), cursor: "pointer" }}
+        >
+          <span style={flFieldText(false)}>
+            {label}
+            {selectedValue && <span style={{ color: fl.textSecondary }}> · {selectedValue}</span>}
+          </span>
+          <img
+            src={iconChevronDownFl}
+            alt=""
+            width={24}
+            height={24}
+            className={`shrink-0 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
+          />
+        </button>
+      ) : (
       <button 
         className="content-stretch flex flex-col items-start relative shrink-0 w-full cursor-pointer"
         data-name="Dropdown"
@@ -154,8 +210,9 @@ function Dropdown({ label, onClick, isExpanded = false, onSelect, selectedValue,
           <CaretDown />
         </div>
       </button>
+      )}
       {isExpanded && (
-        <div className="absolute left-0 right-0 top-[52px] z-[10001] w-full">
+        <div className={`absolute left-0 right-0 z-[10001] w-full ${facelift ? "top-[64px]" : "top-[52px]"}`}>
           {isMaterialField ? (
             <MaterialDropdown onSelect={onSelect} selectedValue={selectedValue} />
           ) : isShadeSystemField ? (
@@ -171,7 +228,7 @@ function Dropdown({ label, onClick, isExpanded = false, onSelect, selectedValue,
   );
 }
 
-function DropdownList({ fields, onSpecificationChange, initialSpecifications }: { fields: string[]; onSpecificationChange?: (specs: { [key: string]: string }) => void; initialSpecifications?: { [key: string]: string } }) {
+function DropdownList({ fields, onSpecificationChange, initialSpecifications, facelift = false }: { facelift?: boolean; fields: string[]; onSpecificationChange?: (specs: { [key: string]: string }) => void; initialSpecifications?: { [key: string]: string } }) {
   const [expandedIndex, setExpandedIndex] = useState<number>(-1); // Don't auto-expand - wait for user interaction
   const [selectedValues, setSelectedValues] = useState<{ [key: string]: string }>(() => {
     // Initialize from saved specifications if available
@@ -225,7 +282,7 @@ function DropdownList({ fields, onSpecificationChange, initialSpecifications }: 
   return (
     <div className="relative shrink-0 w-full">
       <div className="size-full">
-        <div className="content-stretch flex flex-col gap-[24px] items-start p-[0px] relative w-full">
+        <div className={`content-stretch flex flex-col ${facelift ? "gap-[12px]" : "gap-[24px]"} items-start p-[0px] relative w-full`}>
           {fields.map((field, index) => (
             <Dropdown 
               key={index} 
@@ -235,6 +292,7 @@ function DropdownList({ fields, onSpecificationChange, initialSpecifications }: 
               onSelect={(value) => handleSelect(index, value)}
               selectedValue={selectedValues[index]}
               isLast={index === fields.length - 1} // Mark the last field as isLast
+              facelift={facelift}
             />
           ))}
         </div>
@@ -255,7 +313,20 @@ function AddEmpty() {
   );
 }
 
-function AddButton({ onClick }: { onClick?: () => void }) {
+function AddButton({ onClick, facelift = false }: { onClick?: () => void; facelift?: boolean }) {
+  if (facelift) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex items-center h-[60px] cursor-pointer hover:opacity-80 transition-opacity"
+        data-name="Button"
+      >
+        <img src={iconAddEmptyFl} alt="" width={24} height={24} />
+        <span style={{ fontFamily: fl.font, fontSize: 18, lineHeight: "28px", color: fl.focus }}>Additional info</span>
+      </button>
+    );
+  }
   return (
     <button 
       className="content-stretch flex gap-[12px] h-[48px] items-center justify-center min-w-[108px] px-[20px] py-[22px] relative rounded-[4px] shrink-0 cursor-pointer hover:opacity-80 transition-opacity pt-[22px] pr-[20px] pb-[22px] pl-[0px]" 
@@ -270,11 +341,11 @@ function AddButton({ onClick }: { onClick?: () => void }) {
   );
 }
 
-function MandatoryFields({ fields, onAddInfo, onSpecificationChange, initialSpecifications }: { fields: string[]; onAddInfo?: () => void; onSpecificationChange?: (specs: { [key: string]: string }) => void; initialSpecifications?: { [key: string]: string } }) {
+function MandatoryFields({ fields, onAddInfo, onSpecificationChange, initialSpecifications, facelift = false }: { facelift?: boolean; fields: string[]; onAddInfo?: () => void; onSpecificationChange?: (specs: { [key: string]: string }) => void; initialSpecifications?: { [key: string]: string } }) {
   return (
-    <div className="content-stretch flex flex-col gap-[16px] items-start relative shrink-0 w-full" data-name="Mandatory fields - details">
-      <DropdownList fields={fields} onSpecificationChange={onSpecificationChange} initialSpecifications={initialSpecifications} />
-      <AddButton onClick={onAddInfo} />
+    <div className={`content-stretch flex flex-col ${facelift ? "gap-[12px]" : "gap-[16px]"} items-start relative shrink-0 w-full`} data-name="Mandatory fields - details">
+      <DropdownList fields={fields} onSpecificationChange={onSpecificationChange} initialSpecifications={initialSpecifications} facelift={facelift} />
+      <AddButton onClick={onAddInfo} facelift={facelift} />
     </div>
   );
 }
@@ -300,9 +371,11 @@ interface DetailPanelProps {
   selectedTeeth?: string[]; // Add this to pass the actual tooth numbers
   onSpecificationChange?: (specs: { [key: string]: string }) => void;
   initialSpecifications?: { [key: string]: string };
+  uiVariant?: "legacy" | "facelift";
 }
 
 export default function DetailPanel({ 
+  uiVariant = "legacy",
   tooth = "Tooth 11,21",
   badgeLabel = "Veneer",
   fields = ["Specification", "Material", "Shade system", "Body"],
@@ -320,6 +393,12 @@ export default function DetailPanel({
   
   return (
     <>
+      {uiVariant === "facelift" ? (
+        <div className="bg-white relative w-full h-full flex flex-col gap-[12px] px-[30px] py-[24px] overflow-y-auto" data-name="DetailPanel">
+          <FaceliftHeaderSection tooth={tooth} badgeLabel={badgeLabel} onDelete={onDelete} />
+          <MandatoryFields fields={fields} onAddInfo={handleAddInfo} onSpecificationChange={onSpecificationChange} initialSpecifications={initialSpecifications} facelift />
+        </div>
+      ) : (
       <div className="bg-white relative rounded-[8px] w-full h-full flex flex-col" data-name="DetailPanel">
         <div className="content-stretch flex flex-col items-center relative rounded-[inherit] w-full h-full">
           <HeaderSection tooth={tooth} badgeLabel={badgeLabel} onDelete={onDelete} />
@@ -328,6 +407,7 @@ export default function DetailPanel({
           </div>
         </div>
       </div>
+      )}
       
       <AdditionalInfoModal 
         isOpen={isModalOpen}

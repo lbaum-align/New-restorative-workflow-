@@ -1,33 +1,50 @@
 import { useRef, useEffect } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { applyStoneTexture } from './stoneTexture';
+
+const STONE_COLOR = new THREE.Color(0xd6d4cf); // light neutral grey with a trace of warmth
+
+const FEEDBACK_BLUE = new THREE.Color('#29b0dc'); // the blue of the scan-guidance video
+const now = () => performance.now() / 1000;
 
 /**
  * Ghost → solid reveal driven by the per-vertex `aReveal` attribute.
  *
- * feedbackMode=false (default): unscanned areas are a subtle ghost tint.
- * feedbackMode=true: unscanned areas render as vivid #009ACE blue — disappear
- * as they are painted by the scan brush (Live Feedback toolbar mode).
- *
- * customProgramCacheKey differentiates the two variants so Three.js compiles
- * each once and caches both — subsequent toggles are instant.
+ * feedbackMode=true (Feedback scan toggle): the same soft, see-through blue as the
+ * scan-guidance video. Ragged blue marks sit on the tooth sides until the wand
+ * passes over them again, and freshly scanned surface glows blue for a moment
+ * (both read the brush's `aPaint` attribute).
  */
-export default function RevealMaterial({ feedbackMode = false, revealDriven = false }: { feedbackMode?: boolean; revealDriven?: boolean }) {
+export default function RevealMaterial({ feedbackMode = false, revealDriven = false, monochrome = false }: { feedbackMode?: boolean; revealDriven?: boolean; monochrome?: boolean }) {
   const matRef = useRef<THREE.MeshPhysicalMaterial>(null);
+  // Shared by every compiled variant, so toggling never needs a recompile
+  const uniforms = useRef({ uFeedback: { value: 0 }, uNow: { value: 0 }, uSince: { value: 0 }, uBlue: { value: FEEDBACK_BLUE } }).current;
+
+  useEffect(() => {
+    uniforms.uFeedback.value = feedbackMode ? 1 : 0;
+    if (feedbackMode) uniforms.uSince.value = now(); // marks start over each time the toggle goes on
+  }, [feedbackMode, uniforms]);
+
+  useFrame(() => { uniforms.uNow.value = now(); });
 
   useEffect(() => {
     const mat = matRef.current;
     if (!mat) return;
 
-    const fb = feedbackMode;
     const rd = revealDriven;
+    const mono = monochrome;
 
     mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uFeedback = { value: fb ? 1.0 : 0.0 };
+      if (mono) applyStoneTexture(shader);
+      Object.assign(shader.uniforms, uniforms);
       shader.uniforms.uRevealDriven = { value: rd ? 1.0 : 0.0 };
 
       shader.vertexShader = `
         attribute float aReveal;
+        attribute float aPaint;
         varying float vReveal;
+        varying float vPaint;
         varying vec3 vLocalPos;
         varying vec3 vObjNormal;
       ` + shader.vertexShader;
@@ -37,6 +54,7 @@ export default function RevealMaterial({ feedbackMode = false, revealDriven = fa
         `
         #include <begin_vertex>
         vReveal = aReveal;
+        vPaint = aPaint;
         vLocalPos = transformed;
         vObjNormal = normal;
         `
@@ -44,99 +62,73 @@ export default function RevealMaterial({ feedbackMode = false, revealDriven = fa
 
       shader.fragmentShader = `
         varying float vReveal;
+        varying float vPaint;
         varying vec3 vLocalPos;
         varying vec3 vObjNormal;
         uniform float uFeedback;
         uniform float uRevealDriven;
+        uniform float uNow;
+        uniform float uSince;
+        uniform vec3 uBlue;
+
+        float fbHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5); }
+        float fbNoise(vec3 p) {
+          vec3 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(fbHash(i), fbHash(i + vec3(1, 0, 0)), f.x), mix(fbHash(i + vec3(0, 1, 0)), fbHash(i + vec3(1, 1, 0)), f.x), f.y),
+            mix(mix(fbHash(i + vec3(0, 0, 1)), fbHash(i + vec3(1, 0, 1)), f.x), mix(fbHash(i + vec3(0, 1, 1)), fbHash(i + vec3(1, 1, 1)), f.x), f.y),
+            f.z);
+        }
       ` + shader.fragmentShader;
 
       shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
+        '#include <opaque_fragment>',
         `
-        #include <dithering_fragment>
-
         float reveal = smoothstep(0.02, 0.6, vReveal);
+        // Reveal-driven mode (facelift): surface that hasn't been scanned is invisible
+        if (uRevealDriven > 0.5 && reveal < 0.5) discard;
 
         if (uFeedback > 0.5) {
-          // Bilinear value noise — fully inlined, no function declarations needed.
-          // Uses XZ plane at two scales for organic multi-size patches.
-          // Octave 1 — XZ plane, large blobs
-          vec2 gp1 = vLocalPos.xz * 0.10 + vec2(3.7, 1.3);
-          vec2 ip1 = floor(gp1);
-          vec2 fp1 = fract(gp1);
-          fp1 = fp1 * fp1 * (3.0 - 2.0 * fp1);
-          float n00 = fract(sin(dot(ip1,              vec2(127.1, 311.7))) * 43758.5);
-          float n10 = fract(sin(dot(ip1 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
-          float n01 = fract(sin(dot(ip1 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
-          float n11 = fract(sin(dot(ip1 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
-          float noise1 = mix(mix(n00, n10, fp1.x), mix(n01, n11, fp1.x), fp1.y);
-
-          // Octave 2 — XY plane, breaks up horizontal clustering
-          vec2 gp2 = vLocalPos.xy * 0.14 + vec2(11.5, 6.2);
-          vec2 ip2 = floor(gp2);
-          vec2 fp2 = fract(gp2);
-          fp2 = fp2 * fp2 * (3.0 - 2.0 * fp2);
-          float m00 = fract(sin(dot(ip2,              vec2(269.5, 183.3))) * 43758.5);
-          float m10 = fract(sin(dot(ip2 + vec2(1.0, 0.0), vec2(269.5, 183.3))) * 43758.5);
-          float m01 = fract(sin(dot(ip2 + vec2(0.0, 1.0), vec2(269.5, 183.3))) * 43758.5);
-          float m11 = fract(sin(dot(ip2 + vec2(1.0, 1.0), vec2(269.5, 183.3))) * 43758.5);
-          float noise2 = mix(mix(m00, m10, fp2.x), mix(m01, m11, fp2.x), fp2.y);
-
-          // Octave 3 — YZ plane, adds vertical variation
-          vec2 gp3 = vLocalPos.yz * 0.18 + vec2(7.9, 14.1);
-          vec2 ip3 = floor(gp3);
-          vec2 fp3 = fract(gp3);
-          fp3 = fp3 * fp3 * (3.0 - 2.0 * fp3);
-          float p00 = fract(sin(dot(ip3,              vec2(419.2, 371.9))) * 43758.5);
-          float p10 = fract(sin(dot(ip3 + vec2(1.0, 0.0), vec2(419.2, 371.9))) * 43758.5);
-          float p01 = fract(sin(dot(ip3 + vec2(0.0, 1.0), vec2(419.2, 371.9))) * 43758.5);
-          float p11 = fract(sin(dot(ip3 + vec2(1.0, 1.0), vec2(419.2, 371.9))) * 43758.5);
-          float noise3 = mix(mix(p00, p10, fp3.x), mix(p01, p11, fp3.x), fp3.y);
-
-          float noise = noise1 * 0.45 + noise2 * 0.35 + noise3 * 0.20;
-
-          // Rough shape edges via high-freq noise threshold shift
-          vec2 gp4 = vLocalPos.xz * 0.8 + vLocalPos.yz * 0.6 + vec2(22.1, 8.7);
-          vec2 ip4 = floor(gp4);
-          vec2 fp4 = fract(gp4);
-          fp4 = fp4 * fp4 * (3.0 - 2.0 * fp4);
-          float r00 = fract(sin(dot(ip4,              vec2(127.1, 311.7))) * 43758.5);
-          float r10 = fract(sin(dot(ip4 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
-          float r01 = fract(sin(dot(ip4 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
-          float r11 = fract(sin(dot(ip4 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
-          float roughNoise = mix(mix(r00, r10, fp4.x), mix(r01, r11, fp4.x), fp4.y);
-          float edgeShift = (roughNoise - 0.5) * 0.28;
-          float noisePatch = step(0.55 + edgeShift, noise);
-
-          // Object-space normal Y: vertical surfaces (tooth sides, gumline edges) have low abs(vObjNormal.y).
-          // Start the band higher (0.5) so only truly edge-facing surfaces qualify.
-          float sideFacing = 1.0 - abs(vObjNormal.y);
-          float edgeBand = smoothstep(0.5, 0.88, sideFacing);
-
-          float blueMask = step(0.35, edgeBand * noisePatch * (1.0 - reveal));
-
-          vec3 feedbackBlue = vec3(0.224, 0.157, 0.741);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, feedbackBlue, blueMask);
-          gl_FragColor.a = 1.0;
-        } else if (uRevealDriven > 0.5) {
-          // Reveal-driven mode (facelift undo): segments with aReveal=0 are invisible
-          if (reveal < 0.5) discard;
-          gl_FragColor.a = 1.0;
-        } else {
-          // Default mode — fully opaque, aReveal has no effect on visibility
-          gl_FragColor.a = 1.0;
+          // Ragged marks on the tooth sides, until the wand comes back to them
+          float patches = fbNoise(vLocalPos * 0.16) * 0.7 + fbNoise(vLocalPos * 0.75) * 0.3;
+          float mark = smoothstep(0.52, 0.56, patches) * smoothstep(0.2, 0.55, 1.0 - abs(vObjNormal.y)) * step(vPaint, uSince);
+          // Just-scanned surface glows, then settles into its real colour
+          float fresh = step(uSince, vPaint) * (1.0 - smoothstep(0.0, 0.6, uNow - vPaint));
+          outgoingLight = mix(outgoingLight, uBlue, max(mark, fresh) * 0.85);
         }
+        #include <opaque_fragment>
         `
       );
     };
 
-    // Different cache keys → Three.js compiles each variant once, then reuses
-    mat.customProgramCacheKey = () => `reveal-material-${fb ? '1' : '0'}-${rd ? '1' : '0'}`;
+    mat.customProgramCacheKey = () => `reveal-material-${rd ? '1' : '0'}-${mono ? 'stone-grey' : 'color'}`;
     mat.needsUpdate = true;
-  }, [feedbackMode, revealDriven]);
+  }, [revealDriven, monochrome, uniforms]);
 
-  return (
+  // Monochrome (the toolbar tool): matte stone with a strong grain instead of the scanned vertex colours.
+  // Keyed so switching rebuilds the material (vertexColors changes the shader).
+  return monochrome ? (
     <meshPhysicalMaterial
+      key="stone"
+      ref={matRef}
+      color={STONE_COLOR}
+      roughness={0.5}
+      metalness={0.0}
+      side={THREE.DoubleSide}
+      clearcoat={0.12}
+      clearcoatRoughness={0.45}
+      reflectivity={0.3}
+      envMapIntensity={0.9}
+      sheen={0.15}
+      sheenRoughness={0.7}
+      sheenColor={new THREE.Color(0xeeece8)}
+      transparent={false}
+      depthWrite={true}
+    />
+  ) : (
+    <meshPhysicalMaterial
+      key="color"
       ref={matRef}
       vertexColors={true}
       roughness={0.2}

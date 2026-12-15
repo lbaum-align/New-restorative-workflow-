@@ -34,6 +34,51 @@ import ToothLarge37 from "../imports/ToothLarge-259-6445";
 import ToothLarge38 from "../imports/ToothLarge-259-6546";
 import ToothTreatmentTable from './ToothTreatmentTable';
 import CopyFromButton from './CopyFromButton';
+import { fl } from './facelift/faceliftStyles';
+import iconAddFill from '../assets/facelift/rx/add-fill.svg';
+import { FACELIFT_TREATMENT_STYLE } from './facelift/faceliftStyles';
+
+function FaceliftTreatmentChip({ label, color, isSelected = false, onClick }: TreatmentTypeProps) {
+  const style = FACELIFT_TREATMENT_STYLE[label];
+  const strong = style?.strong ?? color;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative flex items-center justify-center gap-[8px] h-[60px] min-w-[72px] px-[12px] shrink-0 rounded-[8px] bg-white hover:bg-[#f4f4f4] transition-colors cursor-pointer"
+      style={{ border: `2px solid ${fl.borderSubtle}` }}
+    >
+      {isSelected ? (
+        // Add-fill icon (Figma asset) tinted with the treatment's strong color
+        <span
+          aria-hidden="true"
+          className="shrink-0 size-[20px]"
+          style={{
+            backgroundColor: strong,
+            WebkitMaskImage: `url("${iconAddFill}")`,
+            maskImage: `url("${iconAddFill}")`,
+            WebkitMaskSize: '100% 100%',
+            maskSize: '100% 100%',
+          }}
+        />
+      ) : style ? (
+        <img src={style.dot} alt="" width={20} height={20} className="shrink-0" />
+      ) : (
+        <span aria-hidden="true" className="shrink-0 size-[16px] rounded-full" style={{ background: color }} />
+      )}
+      <span className="whitespace-nowrap" style={{ fontFamily: fl.font, fontSize: 18, lineHeight: '28px', color: fl.textPrimary }}>
+        {label}
+      </span>
+      {isSelected && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-[-6px] rounded-[12px] pointer-events-none"
+          style={{ border: `2px solid ${fl.focus}` }}
+        />
+      )}
+    </button>
+  );
+}
 
 function Header() {
   return (
@@ -106,6 +151,8 @@ interface ToothSelectorLargeProps {
   onViewChange?: (view: 'chart' | 'table') => void;
   customTreatmentTypes?: { label: string; color: string }[];
   onCopyFrom?: (sourceTooth: string, targetTeeth: string[]) => void;
+  /** 'facelift' = Flexible Rx design: no Chart/Table tabs, larger teeth, outlined chips */
+  uiVariant?: 'legacy' | 'facelift';
 }
 
 export default function ToothSelectorLarge({
@@ -121,7 +168,9 @@ export default function ToothSelectorLarge({
   onViewChange,
   customTreatmentTypes,
   onCopyFrom,
+  uiVariant = 'legacy',
 }: ToothSelectorLargeProps) {
+  const isFacelift = uiVariant === 'facelift';
   const [internalSelectedTeeth, setInternalSelectedTeeth] = useState<string[]>(selectedTeeth);
   const [internalSelectedTreatment, setInternalSelectedTreatment] = useState<string>(selectedTreatment);
   const [activeView, setActiveView] = useState<'chart' | 'table'>('chart');
@@ -171,13 +220,47 @@ export default function ToothSelectorLarge({
 
   // Determine sizing based on variant
   const isCompact = variant === 'compact';
-  const toothSize = isCompact ? 'w-[36px] h-[44px]' : 'w-[48px] h-[60px]';
+  const toothSize = isCompact ? 'w-[36px] h-[44px]' : isFacelift ? 'w-[52px] h-[72px]' : 'w-[48px] h-[60px]';
   const toothGap = isCompact ? 'gap-[6px]' : 'gap-[4px]';
   const rowGap = isCompact ? 'gap-[16px]' : 'gap-[24px]';
   const padding = isCompact ? 'py-[24px] px-[20px]' : 'py-[32px] px-[24px]';
   const itemGap = isCompact ? 'gap-[3px]' : 'gap-[4px]';
-  const fontSize = isCompact ? 'text-[12px]' : 'text-[14px]';
-  const svgSize = isCompact ? { width: 36, height: 44 } : { width: 48, height: 60 };
+  const fontSize = isCompact ? 'text-[12px]' : isFacelift ? 'text-[16px]' : 'text-[14px]';
+  const svgSize = isCompact ? { width: 36, height: 44 } : isFacelift ? { width: 52, height: 72 } : { width: 48, height: 60 };
+
+  // Facelift: selected teeth get a pastel pill (selected treatment's color, else brand tint)
+  const selectedPill = isFacelift
+    ? (FACELIFT_TREATMENT_STYLE[activeSelectedTreatment]?.pastel
+        ? `${FACELIFT_TREATMENT_STYLE[activeSelectedTreatment].pastel}66`
+        : 'rgba(0,154,206,0.15)')
+    : null;
+  const toothBoxStyle = (selected: boolean, treatmentColor: string | null): React.CSSProperties => {
+    if (isFacelift) {
+      return {
+        borderRadius: '30px',
+        border: treatmentColor && !selected ? `2px solid ${treatmentColor}` : '2px solid transparent',
+        background: selected ? selectedPill! : 'transparent',
+        opacity: selected || treatmentColor ? 1 : 0.75,
+      };
+    }
+    return {
+      borderRadius: '30px',
+      ...(treatmentColor
+        ? { border: `2px solid ${treatmentColor}` }
+        : selected
+          ? { border: '2px dashed #3e3d40' }
+          : { border: '2px solid transparent' }),
+      opacity: selected || treatmentColor ? 1 : 0.6,
+    };
+  };
+  const numberClass = (selected: boolean, treatmentColor: string | null) =>
+    isFacelift
+      ? `${fontSize} font-['Roboto',sans-serif] font-medium transition-colors`
+      : `${fontSize} font-['Roboto',sans-serif] ${selected ? 'text-[#009ace] font-bold' : treatmentColor ? 'font-bold' : 'text-[#696a6d]'} transition-colors`;
+  const numberStyle = (selected: boolean, treatmentColor: string | null): React.CSSProperties | undefined =>
+    isFacelift
+      ? { color: treatmentColor ?? fl.textPrimary }
+      : treatmentColor && !selected ? { color: treatmentColor } : undefined;
 
   return (
     <div className={`bg-white relative rounded-[8px] w-full h-full flex ${isCompact ? 'flex' : ''}`} data-name="ToothSelectorLarge">
@@ -186,8 +269,11 @@ export default function ToothSelectorLarge({
         
         {/* Inner group — keeps tabs left-aligned with chart and treatments */}
         <div className="flex flex-col w-full h-full">
-          {/* Chart / Table Tabs */}
-          <div className={`flex justify-between items-center border-b border-[#e0e0e0] ${isCompact ? 'px-[20px] pt-[20px] pb-[16px]' : 'px-[24px] pt-[24px] pb-[20px]'}`}>
+          {/* Chart / Table Tabs (facelift: tabs hidden, only Copy-from shown top-right) */}
+          <div className={isFacelift
+            ? 'absolute top-[16px] right-[24px] z-10 flex justify-end'
+            : `flex justify-between items-center border-b border-[#e0e0e0] ${isCompact ? 'px-[20px] pt-[20px] pb-[16px]' : 'px-[24px] pt-[24px] pb-[20px]'}`}>
+            {!isFacelift && <>
             <button
               className={`font-['Roboto:Medium',sans-serif] font-medium text-[14px] leading-[20px] px-[12px] py-[8px] rounded-[4px] transition-colors ${
                 activeView === 'chart'
@@ -210,6 +296,7 @@ export default function ToothSelectorLarge({
             >
               Table
             </button>
+            </>}
             
             {/* Copy From button - only show when teeth are selected and in chart view */}
             <div className="flex-1 flex justify-end overflow-hidden">
@@ -247,8 +334,11 @@ export default function ToothSelectorLarge({
           ) : (
             <div className={`flex flex-col flex-1`}>
               {/* Tooth Chart - centered vertically in remaining space */}
-              <div className={`flex flex-col flex-1 justify-center ${isCompact ? 'py-[24px] px-[20px]' : 'py-[32px] px-[24px]'}`}>
-                <div className={`flex flex-col ${rowGap} w-full p-[0px]`}>
+              <div className={`flex flex-col flex-1 justify-center ${isCompact ? 'py-[24px] px-[20px]' : isFacelift ? 'pt-[56px] pb-[32px] pl-[16px] pr-[40px]' : 'py-[32px] px-[24px]'}`}>
+                <div className={`relative flex flex-col ${rowGap} w-full p-[0px]`}>
+                  {isFacelift && (
+                    <div aria-hidden="true" className="absolute left-1/2 top-0 bottom-0 w-px -translate-x-1/2" style={{ background: '#e0e0e0' }} />
+                  )}
                   {/* Upper Jaw */}
                   <div className="flex w-full justify-between items-end">
                     {[
@@ -279,20 +369,12 @@ export default function ToothSelectorLarge({
                         >
                           <div
                             className={`${toothSize} relative transition-opacity p-[4px]`}
-                            style={{
-                              borderRadius: '30px',
-                              ...(treatmentColor
-                                ? { border: `2px solid ${treatmentColor}` }
-                                : selected
-                                  ? { border: '2px dashed #3e3d40' }
-                                  : { border: '2px solid transparent' }),
-                              opacity: selected || treatmentColor ? 1 : 0.6,
-                            }}
+                            style={toothBoxStyle(selected, treatmentColor)}
                           >
                             <Comp width={svgSize.width} height={svgSize.height} className="w-full h-full" />
                           </div>
-                          <span className={`${fontSize} font-['Roboto',sans-serif] ${selected ? 'text-[#009ace] font-bold' : treatmentColor ? 'font-bold' : 'text-[#696a6d]'} transition-colors`}
-                            style={treatmentColor && !selected ? { color: treatmentColor } : undefined}
+                          <span className={numberClass(selected, treatmentColor)}
+                            style={numberStyle(selected, treatmentColor)}
                           >
                             {num}
                           </span>
@@ -332,22 +414,14 @@ export default function ToothSelectorLarge({
                           className={`flex flex-col ${itemGap} items-center cursor-pointer group relative`}
                           onClick={() => handleToothClick(num.toString())}
                         >
-                          <span className={`${fontSize} font-['Roboto',sans-serif] ${selected ? 'text-[#009ace] font-bold' : treatmentColor ? 'font-bold' : 'text-[#696a6d]'} transition-colors`}
-                            style={treatmentColor && !selected ? { color: treatmentColor } : undefined}
+                          <span className={numberClass(selected, treatmentColor)}
+                            style={numberStyle(selected, treatmentColor)}
                           >
                             {num}
                           </span>
                           <div
                             className={`${toothSize} relative transition-opacity p-[4px]`}
-                            style={{
-                              borderRadius: '30px',
-                              ...(treatmentColor
-                                ? { border: `2px solid ${treatmentColor}` }
-                                : selected
-                                  ? { border: '2px dashed #3e3d40' }
-                                  : { border: '2px solid transparent' }),
-                              opacity: selected || treatmentColor ? 1 : 0.6,
-                            }}
+                            style={toothBoxStyle(selected, treatmentColor)}
                           >
                             <Comp width={svgSize.width} height={svgSize.height} className="w-full h-full" />
                           </div>
@@ -360,8 +434,16 @@ export default function ToothSelectorLarge({
 
               {/* Treatment Types - Pinned to bottom */}
               {!readOnly && (
-                <div className={`flex flex-nowrap gap-[6px] justify-center ${isCompact ? 'px-[20px] pb-[20px]' : 'px-[24px] pb-[24px]'}`}>
-                  {(customTreatmentTypes || treatmentTypes).map((treatment) => (
+                <div className={`flex flex-wrap justify-center ${isFacelift ? 'gap-x-[10px] gap-y-[16px] pl-[16px] pr-[40px] pb-[32px]' : `flex-nowrap gap-[6px] ${isCompact ? 'px-[20px] pb-[20px]' : 'px-[24px] pb-[24px]'}`}`}>
+                  {(customTreatmentTypes || treatmentTypes).map((treatment) => isFacelift ? (
+                    <FaceliftTreatmentChip
+                      key={treatment.label}
+                      label={treatment.label}
+                      color={treatment.color}
+                      isSelected={activeSelectedTreatment === treatment.label}
+                      onClick={() => handleTreatmentClick(treatment.label)}
+                    />
+                  ) : (
                     <TreatmentType
                       key={treatment.label}
                       label={treatment.label}

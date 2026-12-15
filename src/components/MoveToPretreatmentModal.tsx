@@ -1,12 +1,84 @@
 import svgPaths from "../imports/svg-lpkasrtqzz";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import { color } from "../design-system/tokens";
 
 interface MoveToPretreatmentModalProps {
   onYes: () => void;
   onNo: () => void;
+  /** Facelift modal style; legacy keeps the original one */
+  uiVariant?: "legacy" | "facelift";
 }
 
-export default function MoveToPretreatmentModal({ onYes, onNo }: MoveToPretreatmentModalProps) {
+const TITLE = "Move the scan to pre-treatment?";
+const BODY = "This will move the current scan to the pre-treatment scan.";
+
+function FaceliftModal({ onYes, onNo }: Pick<MoveToPretreatmentModalProps, "onYes" | "onNo">) {
+  return createPortal(
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center p-[16px]"
+      style={{ zIndex: 99999, pointerEvents: "auto" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onNo();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="move-to-pretreatment-title"
+        className="bg-white flex flex-col items-end gap-[24px] pt-[8px] px-[24px] pb-[24px] rounded-[16px] w-[540px] max-w-full shadow-[0_2px_12px_rgba(0,0,0,0.125)]"
+        style={{ fontFamily: "Roboto, sans-serif" }}
+      >
+        <div className="flex flex-col gap-[8px] w-full">
+          <div className="flex items-center gap-[16px] h-[60px]">
+            <h2
+              id="move-to-pretreatment-title"
+              className="flex-1"
+              style={{ fontSize: 20, lineHeight: "32px", fontWeight: 500, color: "#121212" }}
+            >
+              {TITLE}
+            </h2>
+            <button
+              type="button"
+              onClick={onNo}
+              aria-label="Close"
+              className="w-[60px] h-[60px] -mr-[14px] shrink-0 flex items-center justify-center rounded-[8px] hover:bg-[#f4f4f4] transition-colors"
+            >
+              <X size={24} color="rgba(0,0,0,0.63)" />
+            </button>
+          </div>
+          <p className="text-[18px] leading-[28px]" style={{ color: "rgba(0,0,0,0.63)" }}>
+            {BODY}
+          </p>
+        </div>
+
+        <div className="flex items-start justify-end gap-[8px]">
+          <button
+            type="button"
+            onClick={onNo}
+            className="h-[60px] min-w-[100px] px-[16px] rounded-[8px] border-2 border-[rgba(0,0,0,0.085)] bg-white text-[18px] leading-[28px] text-[#121212] whitespace-nowrap hover:bg-[#f4f4f4] transition-colors"
+            style={{ fontWeight: 400 }}
+          >
+            No, keep here
+          </button>
+          <button
+            type="button"
+            onClick={onYes}
+            className="h-[60px] min-w-[72px] px-[16px] rounded-[8px] text-[18px] leading-[28px] text-white whitespace-nowrap hover:brightness-95 active:brightness-90 transition"
+            style={{ background: color.primary, fontWeight: 400 }}
+          >
+            Yes, Move it
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+export default function MoveToPretreatmentModal({ onYes, onNo, uiVariant = "legacy" }: MoveToPretreatmentModalProps) {
+  if (uiVariant === "facelift") return <FaceliftModal onYes={onYes} onNo={onNo} />;
+
   return createPortal(
     <div 
       className="fixed inset-0 bg-black/50 flex items-center justify-center" 

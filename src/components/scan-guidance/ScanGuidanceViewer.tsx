@@ -6,9 +6,10 @@ import React, {
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { TrackballControls, Center, Environment } from '@react-three/drei';
 import * as THREE from 'three';
-import upperJawModel  from '@/assets/3d-models/new 3d models /Upper.ply?url';
-import lowerJawModel  from '@/assets/3d-models/new 3d models /Lower.ply?url';
-import biteModel      from '@/assets/3d-models/new 3d models /Both Arches.ply?url';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { demoAt, type DemoFrame } from './scanDemo';
+import { font, color, radius, space } from '../../design-system/tokens';
+import { MODEL_SETS, getModelSet, useModelSet, type JawType, type ModelSetId } from './jawModelSets';
 import { loadiTeroPLY } from './iTeroPLYLoader';
 import RevealMaterial from './RevealMaterial';
 import { useBrushReveal } from './useBrushReveal';
@@ -26,7 +27,7 @@ const BASE_ROT_Z = Math.PI;
 // Reusable vector for projection (avoids GC)
 const _projVec = new THREE.Vector3();
 
-type JawType = 'upper' | 'lower' | 'bite';
+export type { JawType };
 
 export interface CoverageApi {
   take: () => Float32Array | null;
@@ -35,6 +36,14 @@ export interface CoverageApi {
   reset: () => void;
   generateSegmentSnapshot: (fraction: number) => Float32Array | null;
 }
+
+/** A saved scan: which anatomy was captured, and how much of it ('full' = completely scanned). */
+export interface SavedScan {
+  arch: JawType;
+  coverage: Float32Array | 'full';
+}
+/** Saved scans by position (layer + jaw). The position is only a label: a lower arch can sit under Upper. */
+export type CoverageStore = Record<string, SavedScan>;
 
 interface SceneProps {
   onGuidanceUpdate: (g: GuidanceState) => void;
@@ -59,6 +68,16 @@ interface SceneProps {
   onCoverageApiReady?: () => void;
   /** When true, segments with aReveal=0 are discarded (invisible) — used for facelift undo demo */
   revealDriven?: boolean;
+  /** Saved coverage per layer + jaw; lets every layer keep its own scan */
+  coverageStore?: React.MutableRefObject<CoverageStore>;
+  /** Entry of coverageStore currently on screen */
+  coverageKey?: string;
+  /** Bump to re-read coverageStore (undo/redo) without changing coverageKey */
+  coverageVersion?: number;
+  /** Called after painted coverage was saved under a key */
+  onCoveragePainted?: (key: string) => void;
+  /** Monochrome tool: render the jaw as a stone model with a strong surface texture instead of scan colours */
+  monochrome?: boolean;
 }
 
 const DOF_AXIS: Record<string, 'lr'|'ud'|'fb'|'roll'|'pitch'|'yaw'> = {
@@ -72,37 +91,43 @@ const DOF_AXIS: Record<string, 'lr'|'ud'|'fb'|'roll'|'pitch'|'yaw'> = {
   'rot-cw':'roll','rot-ccw':'roll','rot-tilt':'pitch',
 };
 
-const JAW_MODEL_URL: Record<JawType, string> = {
-  upper: upperJawModel,
-  lower: lowerJawModel,
-  bite: biteModel,
-};
-
-// Cache loaded geometries so we never reload the same file
+// Cache loaded geometries so we never reload the same file — keyed by model set + jaw
 const geoCache: Record<string, THREE.BufferGeometry> = {};
+const geoLoading: Record<string, Promise<THREE.BufferGeometry>> = {};
+const cacheKey = (jaw: JawType, set: ModelSetId) => `${set}:${jaw}`;
 
-function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isScanningRef, wandOffsetRef, showArrows3D = true, hideModel = false, jaw = 'upper', feedbackMode = false, continuousScan = false, coverageApi, onCoverageApiReady, revealDriven = false }: SceneProps) {
-  const [loadedGeo, setLoadedGeo] = useState<THREE.BufferGeometry | null>(() => geoCache[jaw] || null);
+/** The jaw's geometry from the chosen model set (Scan page → T+ panel → 3D model). */
+export function loadJawGeometry(jaw: JawType, set: ModelSetId = getModelSet()): Promise<THREE.BufferGeometry> {
+  const key = cacheKey(jaw, set);
+  if (geoCache[key]) return Promise.resolve(geoCache[key]);
+  geoLoading[key] ??= Promise.all(MODEL_SETS[set].jaws[jaw].map((p) => loadiTeroPLY(p.ply, 'texture' in p ? p.texture : undefined)))
+    .then((parts) => {
+      const geo = parts.length === 1 ? parts[0] : mergeGeometries(parts)!;
+      if (MODEL_SETS[set].scale !== 1) geo.scale(MODEL_SETS[set].scale, MODEL_SETS[set].scale, MODEL_SETS[set].scale);
+      return (geoCache[key] = geo);
+    });
+  return geoLoading[key];
+}
+
+function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isScanningRef, wandOffsetRef, showArrows3D = true, hideModel = false, jaw = 'upper', feedbackMode = false, continuousScan = false, coverageApi, onCoverageApiReady, revealDriven = false, monochrome = false, coverageStore, coverageKey, coverageVersion = 0, onCoveragePainted }: SceneProps) {
+  // Read straight from the cache so the geometry always belongs to the current jaw,
+  // even on the first render after a jaw switch.
+  const [, onGeoLoaded] = useState(0);
+  const modelSet = useModelSet();
+  const modelKey = cacheKey(jaw, modelSet);
+  // While another model set loads, keep showing the one we have
+  const lastGeoRef = useRef<{ jaw: JawType; geo: THREE.BufferGeometry } | null>(null);
+  if (geoCache[modelKey]) lastGeoRef.current = { jaw, geo: geoCache[modelKey] };
+  const geometry = geoCache[modelKey] ?? (lastGeoRef.current?.jaw === jaw ? lastGeoRef.current.geo : null);
 
   useEffect(() => {
+    if (geoCache[modelKey]) return;
     let cancelled = false;
-    const url = JAW_MODEL_URL[jaw];
-    if (geoCache[jaw]) {
-      setLoadedGeo(geoCache[jaw]);
-      return;
-    }
-    // Clear the previous arch immediately so we never show the wrong model
-    // while the requested one is still loading.
-    setLoadedGeo(null);
-    loadiTeroPLY(url).then((geo) => {
-      geoCache[jaw] = geo;
-      // Ignore a stale load if the jaw changed again before this resolved.
-      if (!cancelled) setLoadedGeo(geo);
+    loadJawGeometry(jaw, modelSet).then(() => {
+      if (!cancelled) onGeoLoaded(v => v + 1);
     });
     return () => { cancelled = true; };
-  }, [jaw]);
-
-  const geometry = loadedGeo;
+  }, [jaw, modelSet, modelKey]);
 
   const meshRef  = useRef<THREE.Mesh>(null);
   const groupRef = useRef<THREE.Group>(null);
@@ -180,17 +205,17 @@ function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isS
   }, []);
 
   // ── Reset on jaw change ────────────────────────────────────────────────────
-  const prevJawRef = useRef(jaw);
+  const prevJawRef = useRef(geometry);
   useEffect(() => {
-    if (prevJawRef.current !== jaw) {
-      prevJawRef.current = jaw;
+    if (prevJawRef.current !== geometry) {
+      prevJawRef.current = geometry;
       reset(); resetEngine();
       setPhase('idle'); setStartTime(null); setIsHovering(false);
       currentRegionRef.current = undefined;
       weakestCenterRef.current = null;
       if (groupRef.current) groupRef.current.rotation.set(BASE_ROT_X, 0, BASE_ROT_Z);
     }
-  }, [jaw]);
+  }, [geometry]);
 
   // ── Reset ─────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -202,6 +227,35 @@ function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isS
       if (groupRef.current) groupRef.current.rotation.set(BASE_ROT_X, 0, BASE_ROT_Z);
     }
   }, [onReset]);
+
+  // ── Per-layer coverage ────────────────────────────────────────────────────
+  // Shows the saved scan of the active layer + jaw (or an empty canvas). Must stay
+  // after the reset effects above, so a restore is never wiped by them.
+  const paintDirtyRef = useRef(false);
+  const savePainted = useCallback(() => {
+    if (!paintDirtyRef.current || !coverageStore || !coverageKey) return;
+    paintDirtyRef.current = false;
+    const snap = getSnapshot();
+    if (!snap) return;
+    coverageStore.current[coverageKey] = { arch: jaw, coverage: snap };
+    onCoveragePainted?.(coverageKey);
+  }, [coverageStore, coverageKey, jaw, getSnapshot, onCoveragePainted]);
+  const savePaintedRef = useRef(savePainted);
+
+  useEffect(() => {
+    if (!coverageStore || !coverageKey) return;
+    // Paint that was still in progress belongs to the previous key
+    savePaintedRef.current();
+    const saved = coverageStore.current[coverageKey]?.coverage;
+    if (saved === 'full') fillAll();
+    else if (saved) {
+      if (saved.length === enhancedGeo.attributes.position?.count) restoreFromSnapshot(saved);
+      else fillAll(); // scanned on the other 3D model set — show it as fully scanned
+    }
+    else reset();
+  }, [coverageStore, coverageKey, coverageVersion, fillAll, restoreFromSnapshot, reset, enhancedGeo]);
+
+  useEffect(() => { savePaintedRef.current = savePainted; }, [savePainted]);
 
   // ── Fill all (redo) ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -299,6 +353,7 @@ function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isS
           const localPt = mesh.worldToLocal(hits[0].point.clone());
           const radius = Math.max(rangeX, rangeZ) * 0.12;
           paintAtLocal(localPt, radius);
+          paintDirtyRef.current = true;
 
           // Determine active region from the hit point
           const rnx = (localPt.x - bounds.minX) / rangeX;
@@ -312,6 +367,8 @@ function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isS
     } else if (startTime !== null && !isSKeyDown) {
       currentPhase = 'paused';
     }
+
+    if (!isSKeyDown || coverage >= 0.95) savePainted();
 
     if (currentPhase !== phase) setPhase(currentPhase);
 
@@ -374,7 +431,7 @@ function Scene({ onGuidanceUpdate, onReset, onFill, guidanceMode, lockModel, isS
         <group rotation={[0, 0, jaw === 'upper' || jaw === 'lower' ? Math.PI : 0]}>
           <group ref={groupRef}>
             <mesh ref={meshRef} geometry={enhancedGeo} scale={0.055} visible={!hideModel}>
-              <RevealMaterial feedbackMode={feedbackMode} revealDriven={revealDriven} />
+              <RevealMaterial feedbackMode={feedbackMode} revealDriven={revealDriven} monochrome={monochrome} />
             </mesh>
             {/* Invisible scan box — catches raycasts reliably from any angle */}
             <mesh ref={scanPlaneRef} scale={0.055} renderOrder={-1}>
@@ -428,6 +485,8 @@ interface ScanGuidanceViewerProps {
   /** Freeze the ghost wand animation (idle scan-assist state — shows static white silhouette) */
   pauseAnimation?: boolean;
   /** Live Feedback mode: show blue marks on unscanned areas; clear as scanning happens */
+  /** The Feedback scan toggle — blue marks on the model */
+  scanFeedback?: boolean;
   feedbackMode?: boolean;
   /** Painting accumulates continuously as wand moves (no S key needed) */
   continuousScan?: boolean;
@@ -437,9 +496,23 @@ interface ScanGuidanceViewerProps {
   onCoverageApiReady?: () => void;
   /** When true, segments with aReveal=0 are discarded — used for facelift undo demo */
   revealDriven?: boolean;
+  /** Saved coverage per layer + jaw; lets every layer keep its own scan */
+  coverageStore?: React.MutableRefObject<CoverageStore>;
+  /** Entry of coverageStore currently on screen */
+  coverageKey?: string;
+  /** Bump to re-read coverageStore (undo/redo) without changing coverageKey */
+  coverageVersion?: number;
+  /** Called after painted coverage was saved under a key */
+  onCoveragePainted?: (key: string) => void;
+  /** Monochrome tool: render the jaw as a stone model with a strong surface texture instead of scan colours */
+  monochrome?: boolean;
+  /** Scan-guidance demo: a new non-zero id plays it from the start, 0 stops it (see scanDemo.ts) */
+  demoId?: number;
+  /** The demo played to its end */
+  onDemoEnd?: () => void;
 }
 
-export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guidanceMode = 'classic', lockModel = false, hideTopBar = false, showArrows = true, ghostMain = false, syncMain = false, hideMain = false, hideModel = false, requireRightClick = false, jaw = 'upper', pauseAnimation = false, feedbackMode = false, continuousScan = false, coverageApi, onCoverageApiReady, revealDriven = false }: ScanGuidanceViewerProps) {
+export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guidanceMode = 'classic', lockModel = false, hideTopBar = false, scanFeedback = false, showArrows = true, ghostMain = false, syncMain = false, hideMain = false, hideModel = false, requireRightClick = false, jaw = 'upper', pauseAnimation = false, feedbackMode = false, continuousScan = false, coverageApi, onCoverageApiReady, revealDriven = false, monochrome = false, coverageStore, coverageKey, coverageVersion, onCoveragePainted, demoId = 0, onDemoEnd }: ScanGuidanceViewerProps) {
   const [guidance, setGuidance] = useState<GuidanceState>({
     phase: 'idle', direction: null, hint: '', coveragePercent: 0,
     activeRegion: null, regions: [],
@@ -464,6 +537,45 @@ export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guid
   // S key gates scanning — hold S to scan
   const isScanningRef   = useRef(false);
 
+  // ── Demo: drives the wand and the S key from a script, like the scan-guidance video ──
+  const [demo, setDemo] = useState<DemoFrame | null>(null);
+  const demoActiveRef = useRef(false);
+  const onDemoEndRef = useRef(onDemoEnd);
+  onDemoEndRef.current = onDemoEnd;
+  useEffect(() => {
+    if (!demoId) return;
+    const ds = document.documentElement.dataset;
+    const savedMotion = ds.wandMotion;
+    demoActiveRef.current = true;
+    const start = performance.now();
+    let raf = 0;
+    let last = '';
+    const tick = (now: number) => {
+      const f = demoAt((now - start) / 1000);
+      if (!f) { finish(); onDemoEndRef.current?.(); return; }
+      // Wand offset (px) → the pointer value the follow loop turns back into that offset
+      const cw = containerSizeRef.current.width || 1440, ch = containerSizeRef.current.height || 673;
+      const k = Math.min(cw / 1440, ch / 673);
+      const scale = lockModelRef.current ? 0.45 : 0.35;
+      rawPointerRef.current = { x: (f.x * k) / (cw * scale), y: -(f.y * k) / (ch * scale * 0.72) };
+      isScanningRef.current = f.scanning;
+      // The wand's move comes from the Wand panel's motion setting — borrowed for each hint
+      if (f.hint) ds.wandMotion = f.hint; else if (savedMotion) ds.wandMotion = savedMotion; else delete ds.wandMotion;
+      const key = `${f.hint}|${f.caption?.title}|${f.scanning}`;
+      if (key !== last) { last = key; setDemo(f); }
+      raf = requestAnimationFrame(tick);
+    };
+    const finish = () => {
+      cancelAnimationFrame(raf);
+      demoActiveRef.current = false;
+      isScanningRef.current = false;
+      if (savedMotion) ds.wandMotion = savedMotion; else delete ds.wandMotion;
+      setDemo(null);
+    };
+    raf = requestAnimationFrame(tick);
+    return finish;
+  }, [demoId]);
+
   // Keep refs in sync with props/state
   useEffect(() => { containerSizeRef.current = containerSize; }, [containerSize]);
   useEffect(() => { lockModelRef.current = lockModel; }, [lockModel]);
@@ -480,7 +592,7 @@ export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guid
   const pointerThrottle = useRef(0);
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || demoActiveRef.current) return;
     const x =  (e.clientX - rect.left) / rect.width  * 2 - 1;
     const y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     // Always update the ref (read by RAF loop — no re-render)
@@ -614,11 +726,16 @@ export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guid
           showArrows3D={showArrows}
           hideModel={hideModel}
           jaw={jaw}
-          feedbackMode={false}
+          feedbackMode={scanFeedback}
           continuousScan={continuousScan}
           coverageApi={coverageApi}
           onCoverageApiReady={onCoverageApiReady}
           revealDriven={revealDriven}
+          monochrome={monochrome}
+          coverageStore={coverageStore}
+          coverageKey={coverageKey}
+          coverageVersion={coverageVersion}
+          onCoveragePainted={onCoveragePainted}
         />
       </Canvas>
 
@@ -628,17 +745,33 @@ export default function ScanGuidanceViewer({ resetTrigger, fillTrigger = 0, guid
         pointerNDC={pointerNDC}
         flashActive={flashActive}
         containerSize={containerSize}
-        mode={guidanceMode}
+        mode={demo ? (demo.hint === 'rock' ? 'fagwand-rock3d' : 'fagwand-tilt3d') : guidanceMode}
         wandOffset={wandOffset}
         hideTopBar={hideTopBar}
-        showArrows={showArrows}
+        showArrows={demo ? !!demo.hint : showArrows}
         ghostMain={ghostMain}
         syncMain={syncMain}
         hideMain={hideMain}
         keyDir={keyDir}
-        pauseAnimation={pauseAnimation}
+        pauseAnimation={demo ? !demo.hint : pauseAnimation}
         feedbackMode={feedbackMode}
       />
+
+      {demo?.caption && (
+        <div
+          key={demo.caption.title}
+          style={{
+            position: 'absolute', left: '50%', top: '58%', transform: 'translate(-50%, -50%)', pointerEvents: 'none',
+            textAlign: 'center', fontFamily: font.family, color: color.neutral800,
+            background: 'rgba(255,255,255,0.72)', backdropFilter: 'blur(6px)', borderRadius: radius.xl,
+            padding: `${space[3]} ${space[6]}`, animation: 'scan-demo-caption 0.35s ease-out',
+          }}
+        >
+          <style>{'@keyframes scan-demo-caption { from { opacity: 0; transform: translate(-50%, -40%); } }'}</style>
+          <div style={{ fontSize: font.size['3xl'], fontWeight: font.weight.medium }}>{demo.caption.title}</div>
+          {demo.caption.text && <div style={{ fontSize: font.size.lg, color: color.neutral600, marginTop: space[1] }}>{demo.caption.text}</div>}
+        </div>
+      )}
     </div>
   );
 }

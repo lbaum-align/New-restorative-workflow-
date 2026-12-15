@@ -7,6 +7,8 @@ import JawControls from './JawControls';
 import OcclusogramHeatmapOverlay from './OcclusogramHeatmapOverlay';
 import ToothHeatmapOverlay from './ToothHeatmapOverlay';
 import FullJawHeatmap from './FullJawHeatmap';
+import MarginLine3D from './MarginLine3D';
+import type { OccStep } from './occlusogram';
 import ToothMarkers from './ToothMarkers';
 import { jawModels } from './jawModelPaths';
 import hdrUrl from '@/assets/lebombo_1k.hdr?url';
@@ -33,9 +35,14 @@ interface JawModelSceneProps {
   isOcclusogramActive?: boolean;
   occlusogramSelectedLayer?: 'pre-treatment' | 'treatment' | 'additional';
   isPrepReductionActive?: boolean;
+  /** Occlusogram legend step: 0.1 or 0.2 mm per color band. */
+  occlusogramStep?: OccStep;
   bothUpperPos?: [number, number, number];
   bothLowerPos?: [number, number, number];
   singleUpperPos?: [number, number, number];
+  /** Teeth whose margin line is drawn on the model (FDI numbers). */
+  marginTeeth?: string[];
+  marginSelectedTooth?: string;
   showToothMarkers?: boolean;
 }
 
@@ -69,8 +76,11 @@ export default function JawModelScene({
   isOcclusogramActive = false,
   occlusogramSelectedLayer = 'treatment',
   isPrepReductionActive = false,
+  occlusogramStep = 0.1,
   singleUpperPos = SINGLE_POS,
   showToothMarkers = false,
+  marginTeeth = [],
+  marginSelectedTooth,
 }: JawModelSceneProps) {
   const isBoth    = selectedView === 2;
   const showUpper = selectedView === 0;
@@ -155,11 +165,21 @@ export default function JawModelScene({
               scale={SCALE}
               active={true}
               mode={heatmapMode === 'occlusgram' ? 'occlusgram' : 'prep-reduction'}
+              arch="both"
+              step={occlusogramStep}
             />
+          )}
+          {isBoth && marginTeeth.length > 0 && (
+            <MarginLine3D url={jawModels.both_arches} jaws={['upper', 'lower']} teeth={marginTeeth} selectedTooth={marginSelectedTooth} rotation={BOTH_ROT} scale={SCALE} />
           )}
         </Suspense>
         {/* Upper jaw — single-jaw view only */}
         <group position={upperPos}>
+          {showUpper && marginTeeth.length > 0 && (
+            <Suspense fallback={null}>
+              <MarginLine3D url={jawModels.upper_treatment} jaws={['upper']} teeth={marginTeeth} selectedTooth={marginSelectedTooth} rotation={UPPER_ROT} scale={SCALE} />
+            </Suspense>
+          )}
           <JawMesh url={jawModels.upper_treatment}    opacity={uTrt.opacity} visible={!isBoth && uTrtVisible} rotation={UPPER_ROT} scale={SCALE} monochrome={monochrome} />
           <JawMesh url={jawModels.upper_pretreatment} opacity={uPre.opacity} visible={!isBoth && uPreVisible} rotation={UPPER_ROT} scale={SCALE} monochrome={monochrome} />
           <Suspense fallback={null}>
@@ -176,6 +196,8 @@ export default function JawModelScene({
                 scale={SCALE}
                 active={true}
                 mode={heatmapMode === 'occlusgram' ? 'occlusgram' : 'prep-reduction'}
+                arch="upper"
+                step={occlusogramStep}
               />
             </Suspense>
           )}
@@ -197,6 +219,11 @@ export default function JawModelScene({
 
         {/* Lower jaw — single-jaw view only */}
         <group position={SINGLE_POS}>
+          {showLower && marginTeeth.length > 0 && (
+            <Suspense fallback={null}>
+              <MarginLine3D url={jawModels.lower_treatment} jaws={['lower']} teeth={marginTeeth} selectedTooth={marginSelectedTooth} rotation={LOWER_ROT} scale={SCALE} />
+            </Suspense>
+          )}
           <JawMesh url={jawModels.lower_treatment}    opacity={lTrt.opacity} visible={!isBoth && lTrtVisible} rotation={LOWER_ROT} scale={SCALE} monochrome={monochrome} />
           <JawMesh url={jawModels.lower_pretreatment} opacity={lPre.opacity} visible={!isBoth && lPreVisible} rotation={LOWER_ROT} scale={SCALE} monochrome={monochrome} />
           <Suspense fallback={null}>
@@ -213,6 +240,8 @@ export default function JawModelScene({
                 scale={SCALE}
                 active={true}
                 mode={heatmapMode === 'occlusgram' ? 'occlusgram' : 'prep-reduction'}
+                arch="lower"
+                step={occlusogramStep}
               />
             </Suspense>
           )}

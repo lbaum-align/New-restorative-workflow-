@@ -1,12 +1,16 @@
 import { useState, useRef, useEffect } from "react";
 import svgPaths from "../imports/svg-omx21ki433";
+import { flLabel, flField, flFieldText } from "./facelift/faceliftStyles";
+import iconCalendar from "../assets/facelift/rx/calendar.svg";
 
 interface DueDateProps {
   value?: string;
   onChange?: (date: string) => void;
+  variant?: "legacy" | "facelift";
 }
 
-export default function DueDate({ value, onChange }: DueDateProps = {}) {
+export default function DueDate({ value, onChange, variant = "legacy" }: DueDateProps = {}) {
+  const isFacelift = variant === "facelift";
   const [selectedDate, setSelectedDate] = useState(value || "");
   const [showCalendar, setShowCalendar] = useState(false);
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -19,8 +23,16 @@ export default function DueDate({ value, onChange }: DueDateProps = {}) {
     return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
   };
 
+  const formatDateNumeric = (dateString: string): string => {
+    const [y, m, d] = dateString.split("-");
+    return `${m}.${d}.${y}`;
+  };
+
   const handleDateSelect = (date: Date) => {
-    const dateString = date.toISOString().split("T")[0];
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    const dateString = `${y}-${m}-${d}`;
     setSelectedDate(dateString);
     onChange?.(dateString);
     setShowCalendar(false);
@@ -70,10 +82,26 @@ export default function DueDate({ value, onChange }: DueDateProps = {}) {
   return (
     <div 
       ref={containerRef} 
-      className="bg-white relative rounded-[8px] h-full z-10 border-0"
+      className={isFacelift ? "relative w-full z-10" : "bg-white relative rounded-[8px] h-full z-10 border-0"}
       data-name="Due Date"
     >
-      {/* Field row */}
+      {isFacelift ? (
+        <>
+          <div style={flLabel}>Due date</div>
+          <button
+            type="button"
+            onClick={() => setShowCalendar(!showCalendar)}
+            style={{ ...flField({ focused: showCalendar }), cursor: "pointer" }}
+            aria-haspopup="dialog"
+            aria-expanded={showCalendar}
+          >
+            <span style={flFieldText(!selectedDate)}>
+              {selectedDate ? formatDateNumeric(selectedDate) : "mm.dd.yyyy"}
+            </span>
+            <img src={iconCalendar} alt="" width={24} height={24} className="shrink-0" />
+          </button>
+        </>
+      ) : (
       <div
         className="content-stretch flex items-center overflow-clip px-[24px] pb-[8px] relative rounded-[inherit] size-full cursor-pointer z-20"
         onClick={() => setShowCalendar(!showCalendar)}
@@ -100,10 +128,11 @@ export default function DueDate({ value, onChange }: DueDateProps = {}) {
           </div>
         </div>
       </div>
+      )}
 
       {/* Calendar Dropdown - Figma Style */}
       {showCalendar && (
-        <div className="absolute top-full left-0 bg-white rounded-[8px] shadow-[0px_4px_16px_0px_rgba(0,0,0,0.15)] z-[100] p-[16px] w-[328px] mt-[4px]">
+        <div className={`absolute top-full bg-white rounded-[8px] z-[100] p-[16px] w-[328px] mt-[4px] ${isFacelift ? "right-0 shadow-[0px_2px_12px_0px_rgba(0,0,0,0.13)]" : "left-0 shadow-[0px_4px_16px_0px_rgba(0,0,0,0.15)]"}`}>
           {/* Month Navigation Header */}
           <div className="flex items-center justify-between mb-[16px] px-[8px]">
             {/* Left Arrow */}
@@ -209,7 +238,7 @@ export default function DueDate({ value, onChange }: DueDateProps = {}) {
       )}
 
       {/* Outer border */}
-      <div aria-hidden="true" className="absolute border border-[#e0e0e0] border-solid inset-0 pointer-events-none rounded-[8px] z-0" />
+      {!isFacelift && <div aria-hidden="true" className="absolute border border-[#e0e0e0] border-solid inset-0 pointer-events-none rounded-[8px] z-0" />}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { Patient } from "../components/PatientList";
-import Header from "../components/Header";
-import { ChevronLeft } from "lucide-react";
+import FaceliftHeader from "../components/facelift/FaceliftHeader";
+import { fl, flCard, flSecondaryButton } from "../components/facelift/faceliftStyles";
+import iconIdCard from "../assets/facelift/rx/id-card.svg";
+import iconEdit from "../assets/facelift/rx/edit.svg";
 import Rx from "../components/Rx";
 import Sent from "../components/Sent";
 import Notes from "../components/Notes";
@@ -15,13 +17,13 @@ import DetailPanelList from "../components/DetailPanelList";
 import DetailPanelImplantBased from "../components/DetailPanelImplantBased";
 import ProductOverlay from "../components/ProductOverlay";
 import ImplantBasedModal from "../components/ImplantBasedModal";
-import ProcedureCards from "../components/ProcedureCards";
 import SurgicalGuideOptions from "../components/SurgicalGuideOptions";
 
 interface NewScanProps {
   patient: Patient;
   scanType: string;
   onBack: () => void;
+  onHome?: () => void;
   onNext: () => void;
   onProcedureChange?: (procedure: string) => void;
   onNavigateToMultiLayer?: () => void;
@@ -36,48 +38,39 @@ interface NewScanProps {
   onPreTreatmentToggle?: (enabled: boolean) => void;
 }
 
-// Helper function to calculate age from date of birth
-const calculateAge = (dateOfBirth: string): string => {
-  const [month, day, year] = dateOfBirth.split("/");
-  const birthDate = new Date(
-    parseInt(year),
-    parseInt(month) - 1,
-    parseInt(day),
-  );
+// Parse a date of birth stored either as "mm/dd/yyyy" (seed data) or "yyyy-mm-dd" (PatientDetailsForm)
+const parseDob = (dateOfBirth: string): Date | null => {
+  if (!dateOfBirth) return null;
+  let y: number, m: number, d: number;
+  if (dateOfBirth.includes("-")) {
+    [y, m, d] = dateOfBirth.split("-").map(Number);
+  } else {
+    [m, d, y] = dateOfBirth.split("/").map(Number);
+  }
+  const date = new Date(y, m - 1, d);
+  return isNaN(date.getTime()) ? null : date;
+};
+
+// "09/20/2000 (24 years)"
+const formatDobWithAge = (dateOfBirth: string): string => {
+  const birthDate = parseDob(dateOfBirth);
+  if (!birthDate) return "—";
   const today = new Date();
   let age = today.getFullYear() - birthDate.getFullYear();
   const monthDiff = today.getMonth() - birthDate.getMonth();
-  if (
-    monthDiff < 0 ||
-    (monthDiff === 0 && today.getDate() < birthDate.getDate())
-  ) {
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
     age--;
   }
-  return `${age} years old`;
+  const mm = String(birthDate.getMonth() + 1).padStart(2, "0");
+  const dd = String(birthDate.getDate()).padStart(2, "0");
+  return `${mm}/${dd}/${birthDate.getFullYear()} (${age} years)`;
 };
 
 // Format date to "Dec 10, 2025" format
 const formatDate = (dateOfBirth: string): string => {
-  const [month, day, year] = dateOfBirth.split("/");
-  const date = new Date(
-    parseInt(year),
-    parseInt(month) - 1,
-    parseInt(day),
-  );
-  const months = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
+  const date = parseDob(dateOfBirth);
+  if (!date) return "—";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 };
 
@@ -85,6 +78,7 @@ export default function NewScan({
   patient,
   scanType,
   onBack,
+  onHome,
   onNext,
   onProcedureChange,
   onNavigateToMultiLayer,
@@ -98,37 +92,6 @@ export default function NewScan({
   onToothSpecificationsChange,
   onPreTreatmentToggle,
 }: NewScanProps) {
-  const [activeSteps, setActiveSteps] = useState({
-    rx: true,
-    stepIcon: false,
-    scan: false,
-    search: false,
-    email: false,
-  });
-
-  const handleStepToggle = (step: string) => {
-    if (step === 'stepIcon' && onNavigateToMultiLayer) {
-      onNavigateToMultiLayer();
-      return;
-    }
-    if (step === 'search' && onNavigateToView) {
-      onNavigateToView();
-      return;
-    }
-    if (step === 'email' && onNavigateToSummary) {
-      onNavigateToSummary();
-      return;
-    }
-    
-    setActiveSteps({
-      rx: step === "rx",
-      stepIcon: step === "stepIcon",
-      scan: step === "scan",
-      search: step === "search",
-      email: step === "email",
-    });
-  };
-
   const [activeView, setActiveView] = useState<'chart' | 'table'>('chart');
   const [selectedTeeth, setSelectedTeeth] = useState<string[]>([]);
   const [selectedTreatment, setSelectedTreatment] = useState<string>("");
@@ -301,24 +264,34 @@ export default function NewScan({
     setSelectedTreatment('');
   };
 
+  const genderLabel = patient.gender
+    ? patient.gender.charAt(0).toUpperCase() + patient.gender.slice(1)
+    : "—";
+
+  const infoItem = (label: string, value: string) => (
+    <div className="flex flex-col gap-[4px] whitespace-nowrap" style={{ fontFamily: fl.font, fontSize: 18, lineHeight: "28px" }}>
+      <p style={{ color: fl.textSecondary }}>{label}</p>
+      <p style={{ color: fl.textPrimary }}>{value}</p>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-[#f9f9f9] flex flex-col">
+    <div className="min-h-screen flex flex-col" style={{ background: fl.pageBg }}>
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-[250]">
-        <Header
-          activeSteps={activeSteps}
-          onStepToggle={handleStepToggle}
-          onNavigateToScan={onNavigateToMultiLayer}
-          onNavigateToView={onNavigateToView}
-          onNavigateToSummary={onNavigateToSummary}
-        />
-      </div>
+      <FaceliftHeader
+        activeStep={0}
+        onGoHome={onHome ?? onBack}
+        onNavigateToScan={onNavigateToMultiLayer}
+        onNavigateToView={onNavigateToView}
+        onNavigateToSummary={onNavigateToSummary}
+        hideVariantBadge
+      />
 
       {/* Patient Header */}
-      <div className="bg-white shadow-[0px_1px_2px_0px_rgba(0,0,0,0.1),0px_2px_8px_0px_rgba(0,0,0,0.15)] px-[40px] py-[24px]">
-        <div className="flex items-center justify-between w-full">
-          <div className="flex items-center gap-[24px]">
-            <div className="flex items-center gap-[24px]">
+      <div className="px-[40px] py-[12px]" style={{ background: fl.surface }}>
+        <div className="flex items-center gap-[40px] min-h-[140px]">
+          <div className="flex flex-1 items-center gap-[32px] min-w-0">
+            <div className="flex items-center gap-[24px] shrink-0">
               {/* Avatar */}
               <div
                 className="relative shrink-0 size-[80px] rounded-full flex items-center justify-center"
@@ -361,76 +334,54 @@ export default function NewScan({
                   <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
                 </svg>
               </div>
-              {/* Name */}
+              {/* Name + chart number */}
               <div className="flex flex-col gap-[8px]">
                 <p
-                  className="font-['Roboto:Medium',sans-serif] font-medium leading-[40px] text-[32px] text-black"
-                  style={{
-                    fontVariationSettings: "'wdth' 100",
-                  }}
+                  className="font-medium whitespace-nowrap"
+                  style={{ fontFamily: fl.font, fontSize: 28, lineHeight: "40px", color: fl.textPrimary }}
                 >
                   {patient.firstName} {patient.lastName}
                 </p>
+                {patient.chartNumber && (
+                  <div className="flex items-center gap-[9px]">
+                    <img src={iconIdCard} alt="" width={20} height={20} className="shrink-0" />
+                    <span style={{ fontFamily: fl.font, fontSize: 18, lineHeight: "28px", color: fl.textSecondary }}>
+                      {patient.chartNumber}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
+
+            {/* Patient Info */}
+            {infoItem("Date of birth", formatDobWithAge(patient.dateOfBirth))}
+            {infoItem("Gender", genderLabel)}
+            {infoItem("Last scan", formatDate(patient.dateOfBirth))}
+            <div className="self-stretch w-px shrink-0" style={{ background: "#e0e0e0" }} />
+            {infoItem("Treated by:", "Doctor Name | 12367854")}
           </div>
-          {/* Patient Info */}
-          <div className="flex gap-[67px] items-center">
-            <div className="flex flex-col gap-[4px] font-['Roboto:Regular',sans-serif] leading-[28px] text-[18px]">
-              <p
-                className="text-[#696a6d]"
-                style={{ fontVariationSettings: "'wdth' 100" }}
-              >
-                Age
-              </p>
-              <p
-                className="text-black"
-                style={{ fontVariationSettings: "'wdth' 100" }}
-              >
-                {calculateAge(patient.dateOfBirth)}
-              </p>
-            </div>
-            <div className="flex flex-col gap-[4px] font-['Roboto:Regular',sans-serif] leading-[28px] text-[18px]">
-              <p
-                className="text-[#696a6d]"
-                style={{ fontVariationSettings: "'wdth' 100" }}
-              >
-                Gender at birth
-              </p>
-              <p
-                className="text-black"
-                style={{ fontVariationSettings: "'wdth' 100" }}
-              >
-                {patient.gender.charAt(0).toUpperCase() +
-                  patient.gender.slice(1)}
-              </p>
-            </div>
-            <div className="flex flex-col gap-[4px] font-['Roboto:Regular',sans-serif] leading-[28px] text-[18px]">
-              <p
-                className="text-[#696a6d]"
-                style={{ fontVariationSettings: "'wdth' 100" }}
-              >
-                Last scan
-              </p>
-              <p
-                className="text-black"
-                style={{ fontVariationSettings: "'wdth' 100" }}
-              >
-                {formatDate(patient.dateOfBirth)}
-              </p>
-            </div>
-          </div>
+
+          {/* Edit patient */}
+          <button
+            type="button"
+            onClick={onBack}
+            title="Edit patient"
+            className="shrink-0 hover:bg-[#f4f4f4] transition-colors"
+            style={{ ...flSecondaryButton, width: 60, padding: 12 }}
+          >
+            <img src={iconEdit} alt="Edit patient" width={24} height={24} />
+          </button>
         </div>
       </div>
 
-      {/* Main Content - Empty for now */}
-      <div className="flex-1 flex flex-col px-[46px] pt-[52px] pb-[80px] overflow-y-auto">
-        <div className="flex flex-col gap-[12px] w-full pb-[40px]">
-          {/* Back Button + Procedure Row */}
-          <div className="flex gap-[16px] w-full items-stretch -mt-[20px] relative" style={{ zIndex: 100 }}>
-            {/* Procedure Button */}
-            <div className="h-[80px]" style={{ zIndex: 1 }}>
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col p-[16px] overflow-y-auto">
+        <div className="flex flex-col gap-[16px] w-full pb-[40px]">
+          {/* Treatment / Send to / Due date */}
+          <div className="relative p-[24px]" style={{ ...flCard, zIndex: 100 }}>
+            <div className="grid grid-cols-3 gap-[16px] w-full items-end">
               <Procedure
+                variant="facelift"
                 text={currentProcedure}
                 expanded={isProcedureExpanded}
                 onProcedureChange={(proc) => {
@@ -440,49 +391,9 @@ export default function NewScan({
                 onEditClick={onProcedureEdit}
                 onExpandChange={(expanded) => setIsProcedureExpanded(expanded)}
               />
+              <Sent variant="facelift" />
+              <DueDate variant="facelift" />
             </div>
-
-            {/* Sent and Due Date Container */}
-            <div 
-              className="content-stretch flex gap-[16px] items-stretch relative shrink-0 flex-1 h-[80px]" 
-              style={{ zIndex: 200 }}
-              onClick={(e) => {
-                console.log("Parent container clicked", e.target);
-              }}
-            >
-              <div 
-                className="flex-1 h-full relative" 
-                style={{ zIndex: 201 }}
-                onClick={(e) => {
-                  console.log("Sent wrapper clicked", e.target);
-                }}
-              >
-                <Sent />
-              </div>
-              <div className="flex-1 h-full relative" style={{ zIndex: 200 }}>
-                <DueDate />
-              </div>
-            </div>
-          </div>
-
-          {/* Procedure Cards - Full Width - Conditionally Rendered */}
-          {isProcedureExpanded && (
-            <ProcedureCards
-              currentProcedure={currentProcedure}
-              onSelect={(proc) => {
-                // Update selection immediately so user sees highlight + checkmark
-                setCurrentProcedure(proc);
-                if (onProcedureChange) onProcedureChange(proc);
-                // Delay collapse so the selection animation is visible
-                setTimeout(() => {
-                  setIsProcedureExpanded(false);
-                }, 600);
-              }}
-            />
-          )}
-
-          {/* Stepper Section - Treatment Scan Only */}
-          <div className="flex items-center gap-[20px]">
           </div>
 
           {/* Surgical Guide Options - Only for Scan for surgical guide */}
@@ -497,7 +408,7 @@ export default function NewScan({
           {/* Components Container */}
           {/* View Switch and Tooth Chart - Combined Separate Container */}
           {currentProcedure !== "Study model" && (
-          <div className="bg-white rounded-[8px] shadow-[0px_1px_2px_0px_rgba(0,0,0,0.1)] flex flex-col gap-[0px] pl-[24px] pr-[0px] py-[0px]">
+          <div className="flex flex-col pl-[24px]" style={flCard}>
             <div className="flex w-full items-stretch relative h-[540px]">
               {/* ToothSelectorLarge with built-in Chart/Table toggle */}
               <div className={`${activeView === 'chart' && currentProcedure !== "Scan for surgical guide" ? 'w-[67%]' : 'w-full'} flex flex-col h-full min-w-0`}>
@@ -510,6 +421,7 @@ export default function NewScan({
                   toothSpecifications={toothSpecifications}
                   onViewChange={(view) => setActiveView(view)}
                   onCopyFrom={handleCopyFrom}
+                  uiVariant="facelift"
                   customTreatmentTypes={currentProcedure === "Scan for surgical guide" ? [
                     { label: 'Implant position', color: '#F28C5A' },
                     { label: 'Supporting tooth', color: '#4ECDC4' }
@@ -577,8 +489,8 @@ export default function NewScan({
                       />
                     ) : (
                       <DetailPanel
-                        title="Details"
-                        tooth={`Tooth ${selectedTeeth.join(', ')}`}
+                        uiVariant="facelift"
+                        tooth={`Tooth #${selectedTeeth.join(',')}`}
                         badgeLabel={selectedTreatment}
                         selectedTeeth={selectedTeeth}
                         onDelete={handleDeleteIndication}
@@ -619,13 +531,13 @@ export default function NewScan({
                   </div>
                 ) : (
                   <div className="flex-1 h-[540px] bg-white relative">
-                    <div aria-hidden="true" className="absolute border-[#e0e0e0] border-l border-solid inset-0 pointer-events-none" />
-                    <div className="flex flex-col items-center justify-center size-full">
-                      <p
-                        className="font-['Roboto:Regular',sans-serif] font-normal text-[18px] text-[#3e3d40] text-center leading-[28px] max-w-[239px]"
-                        style={{ fontVariationSettings: "'wdth' 100" }}
-                      >
-                        Select one or more teeth and the type of restoration to define them here
+                    <div aria-hidden="true" className="absolute border-[#e0e0e0] border-l border-solid inset-y-[24px] left-0 pointer-events-none" />
+                    <div className="flex flex-col items-center justify-center gap-[8px] size-full px-[40px] text-center" style={{ fontFamily: fl.font }}>
+                      <p className="font-medium" style={{ fontSize: 24, lineHeight: "32px", color: fl.textPrimary }}>
+                        Select tooth
+                      </p>
+                      <p className="max-w-[315px]" style={{ fontSize: 18, lineHeight: "28px", color: fl.textSecondary }}>
+                        Select one or more teeth and the type of restoration to define them here.
                       </p>
                     </div>
                   </div>
@@ -636,25 +548,23 @@ export default function NewScan({
           </div>
           )}
 
-          {/* Rx, Notes, and Attachments - Separate White Container */}
-          <div className="bg-white rounded-[8px] shadow-[0px_1px_2px_0px_rgba(0,0,0,0.1)] p-[24px] flex flex-col gap-[24px]">
-            {/* Rx Component */}
-            <div className="w-full">
-              <Rx 
-                key={currentProcedure === "Study model" ? "studyModel" : currentProcedure === "Scan for surgical guide" ? "surgicalGuide" : "resto"} 
-                variant={currentProcedure === "Study model" ? "studyModel" : currentProcedure === "Scan for surgical guide" ? "surgicalGuide" : "resto"} 
-                onPreTreatmentToggle={onPreTreatmentToggle}
-              />
-            </div>
+          {/* Rx toggles */}
+          <div className="px-[24px] py-[16px]" style={flCard}>
+            <Rx
+              key={currentProcedure === "Study model" ? "studyModel" : currentProcedure === "Scan for surgical guide" ? "surgicalGuide" : "resto"}
+              variant={currentProcedure === "Study model" ? "studyModel" : currentProcedure === "Scan for surgical guide" ? "surgicalGuide" : "resto"}
+              onPreTreatmentToggle={onPreTreatmentToggle}
+              uiVariant="facelift"
+            />
+          </div>
 
-            {/* Notes and Attachments - Horizontal Layout */}
-            <div className="flex gap-[20px] w-full items-stretch">
-              <div className="flex-1">
-                <Attachment />
-              </div>
-              <div className="flex-1">
-                <Notes />
-              </div>
+          {/* Attachments and Note */}
+          <div className="flex gap-[16px] w-full items-stretch">
+            <div className="flex-1 min-w-0">
+              <Attachment uiVariant="facelift" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <Notes uiVariant="facelift" />
             </div>
           </div>
         </div>

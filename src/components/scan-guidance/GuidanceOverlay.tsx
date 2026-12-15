@@ -2130,7 +2130,7 @@ function GhostWandOverlay({ mode, g, f, showArrows: showArrowsProp = true, ghost
   const wand3d = wandFlags.wand3d && (mode === 'fagwand-tilt3d' || mode === 'fagwand-rock3d');
   const pct = Math.round(g.coveragePercent * 100);
   const isScanning = g.phase === 'scanning';
-  const flipY = mode === 'fagwand-tiltnod3d' || mode === 'fagwand-tilt3d' || mode === 'fagwand-rock3d';
+  const flipY = (mode === 'fagwand-tiltnod3d' || mode === 'fagwand-tilt3d' || mode === 'fagwand-rock3d') !== wandFlags.flip; // picker → Wand flip inverts it
   const ghostAnimBase = (mode === 'fagwand-tiltnod3d' ? 'gwand-float-tiltnod3d-flip 8s ease-in-out infinite' : GWAND_ANIM[mode]) ?? 'none';
 
   const [animReady, setAnimReady] = useState(false);

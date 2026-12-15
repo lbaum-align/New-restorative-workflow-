@@ -1,15 +1,17 @@
 import { useState, useRef, useEffect } from "react";
+import { flLabel, flRequired, flField, flFieldText } from "./facelift/faceliftStyles";
+import iconChevronDown from "../assets/facelift/rx/chevron-down.svg";
 
 const labs = ["Ocean lab", "Mountain lab", "City lab", "MyiTero.com", "Chairside"];
 
-export default function Sent({ showRequired = false, onSelectionChange }: { showRequired?: boolean; onSelectionChange?: (value: string) => void } = {}) {
+export default function Sent({ showRequired = false, onSelectionChange, variant = "legacy" }: { showRequired?: boolean; onSelectionChange?: (value: string) => void; variant?: "legacy" | "facelift" } = {}) {
+  const isFacelift = variant === "facelift";
   const [isOpen, setIsOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
 
   const hasError = showRequired && !selected;
 
-  console.log("Sent component rendered, isOpen:", isOpen);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -25,7 +27,6 @@ export default function Sent({ showRequired = false, onSelectionChange }: { show
     e.preventDefault();
     e.stopPropagation();
     const newState = !isOpen;
-    console.log("Dropdown clicked! Current state:", isOpen, "New state:", newState);
     setIsOpen(newState);
   };
 
@@ -45,13 +46,36 @@ export default function Sent({ showRequired = false, onSelectionChange }: { show
   return (
     <div
       ref={containerRef}
-      className={`bg-white relative rounded-[8px] h-full overflow-visible ${
+      className={isFacelift ? "relative w-full" : `bg-white relative rounded-[8px] h-full overflow-visible ${
         hasError ? 'border-2 border-[#ff3355]' : 'border border-[#e0e0e0]'
       }`}
       style={{ zIndex: isOpen ? 9999 : 'auto' }}
       data-name="Sent"
     >
-      {/* Field row - clickable */}
+      {isFacelift ? (
+        <>
+          <div style={flLabel}>
+            Send to
+            {showRequired && <span style={flRequired}>*</span>}
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleDropdown}
+            style={{ ...flField({ focused: isOpen }), cursor: "pointer", ...(hasError ? { borderColor: "#d43f58" } : {}) }}
+            aria-haspopup="listbox"
+            aria-expanded={isOpen}
+          >
+            <span style={flFieldText(false)}>{selected || "Select an option"}</span>
+            <img
+              src={iconChevronDown}
+              alt=""
+              width={24}
+              height={24}
+              className={`shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+        </>
+      ) : (
       <div
         className="content-stretch flex items-center overflow-clip px-[24px] pb-[8px] relative rounded-[inherit] size-full cursor-pointer"
         onClick={handleToggleDropdown}
@@ -103,11 +127,12 @@ export default function Sent({ showRequired = false, onSelectionChange }: { show
           )}
         </div>
       </div>
+      )}
 
       {/* Dropdown */}
       {isOpen && (
         <div 
-          className="absolute top-full left-0 w-full bg-white rounded-[4px] mt-[2px] flex flex-col"
+          className={`absolute top-full left-0 w-full bg-white flex flex-col ${isFacelift ? "rounded-[8px] mt-[4px] overflow-hidden" : "rounded-[4px] mt-[2px]"}`}
           style={{ 
             boxShadow: "0px 2px 6px 0px rgba(0,0,0,0.15)",
             zIndex: 10000,
@@ -132,7 +157,6 @@ export default function Sent({ showRequired = false, onSelectionChange }: { show
             <div key={lab} className="h-[54px] relative shrink-0 w-full border-b border-[rgba(0,0,0,0.05)]">
               <button
                 onClick={() => {
-                  console.log("Selected:", lab);
                   setSelected(lab);
                   setIsOpen(false);
                   if (onSelectionChange) onSelectionChange(lab);

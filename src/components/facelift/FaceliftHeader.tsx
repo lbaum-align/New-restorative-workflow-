@@ -1,6 +1,8 @@
 import { useState } from "react";
 import SettingsModal from "../SettingsModal";
 import iconHome from "../../assets/facelift/icon-home.svg";
+import iconCamera from "../../assets/facelift/icon-camera.svg";
+import iconAlarm from "../../assets/facelift/icon-alarm.svg";
 import iconHelp from "../../assets/facelift/icon-help.svg";
 import iconBattery from "../../assets/facelift/icon-battery.svg";
 import iconSettings from "../../assets/facelift/icon-settings.svg";
@@ -197,6 +199,8 @@ export default function FaceliftHeader({
         )}
 
         {[
+          { src: iconCamera, alt: "Camera" },
+          { src: iconAlarm, alt: "Alarm" },
           { src: iconHelp, alt: "Help" },
           { src: iconBattery, alt: "Battery" },
           { src: iconSettings, alt: "Settings", onClick: onSettingsClick ?? (() => setShowSettings(true)) },

@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Icons">
+<g id="Group 563048">
+<line id="Line 347" x1="3.90555" y1="0.74966" x2="3.56284" y2="2.72008" stroke-linecap="round" stroke="black"/>
+<line id="Line 348" x1="2.74927" y1="1.56355" x2="4.71969" y2="1.90625" stroke-linecap="round" stroke="black"/>
+</g>
+<g id="Group 563047">
+<line id="Line 347_2" x1="9.90645" y1="0.749669" x2="9.56375" y2="2.72009" stroke-linecap="round" stroke="black"/>
+<line id="Line 348_2" x1="8.75056" y1="1.56356" x2="10.721" y2="1.90626" stroke-linecap="round" stroke="black"/>
+</g>
+<g id="Group 563046">
+<line id="Line 347_3" x1="1.90788" y1="6.75" x2="1.56518" y2="8.72042" stroke-linecap="round" stroke="black"/>
+<line id="Line 348_3" x1="0.750314" y1="7.56389" x2="2.72073" y2="7.90659" stroke-linecap="round" stroke="black"/>
+</g>
+<g id="Frame 1618873387">
+</g>
+<path id="Rectangle 180286" d="M6.76562 9.13514L10.1028 6.49828L17.919 16.3904C18.5165 17.1467 18.3879 18.2442 17.6316 18.8417L17.033 19.3146C16.2768 19.9122 15.1793 19.7835 14.5817 19.0273L6.76562 9.13514Z" stroke-width="1.5" stroke="black"/>
+<path id="Rectangle 180287" d="M10.7864 7.36083L8.42276 4.36934C7.82521 3.61307 6.72772 3.48441 5.97145 4.08196L5.36934 4.55772C4.61307 5.15527 4.48441 6.25276 5.08197 7.00902L7.44565 10.0005L10.7864 7.36083Z" stroke-width="1.5" stroke="black"/>
+</g>
+</svg>

@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { ChevronDown } from "lucide-react";
+import { fl, flLabel, flField, flFieldText, flMenu } from "./facelift/faceliftStyles";
+import iconChevronDown from "../assets/facelift/rx/chevron-down.svg";
 
 const PROCEDURES = [
   "Study model",
@@ -11,13 +13,21 @@ const PROCEDURES = [
   "All on X",
 ];
 
+/** Display labels used by the facelift (Flexible Rx) dropdown */
+const PROCEDURE_LABELS: Record<string, string> = {
+  Appliances: "Appliance",
+  Dentures: "Dentures / Removable",
+};
+
 export default function Procedure({ 
   text = "Dentures",
   onProcedureChange,
   onEditClick,
   onExpandChange,
-  expanded
+  expanded,
+  variant = "legacy",
 }: { 
+  variant?: "legacy" | "facelift";
   text?: string;
   onProcedureChange?: (procedure: string) => void;
   onEditClick?: () => void;
@@ -59,6 +69,73 @@ export default function Procedure({
       (window as any).__procedureSelect = handleSelect;
     }
   }, []);
+
+  // Close facelift dropdown on outside click
+  useEffect(() => {
+    if (variant !== "facelift" || !isExpanded) return;
+    const onDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsExpanded(false);
+        if (onExpandChange) onExpandChange(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [variant, isExpanded, onExpandChange]);
+
+  if (variant === "facelift") {
+    return (
+      <div ref={containerRef} className="relative w-full" data-name="Procedure">
+        <div style={flLabel}>Treatment</div>
+        <button
+          type="button"
+          onClick={handleToggle}
+          style={{ ...flField({ focused: isExpanded }), cursor: "pointer" }}
+          aria-haspopup="listbox"
+          aria-expanded={isExpanded}
+        >
+          <span style={flFieldText(false)}>
+            {PROCEDURE_LABELS[selectedProcedure] ?? selectedProcedure}
+          </span>
+          <img
+            src={iconChevronDown}
+            alt=""
+            width={24}
+            height={24}
+            className={`shrink-0 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
+          />
+        </button>
+        {isExpanded && (
+          <div style={flMenu} role="listbox">
+            {PROCEDURES.map((proc) => {
+              const active = proc === selectedProcedure;
+              return (
+                <button
+                  key={proc}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => handleSelect(proc)}
+                  className="w-full text-left hover:bg-[#f4f4f4] transition-colors"
+                  style={{
+                    padding: "14px 16px",
+                    fontFamily: fl.font,
+                    fontSize: 18,
+                    lineHeight: "28px",
+                    color: fl.textPrimary,
+                    background: active ? "rgba(0,154,206,0.08)" : undefined,
+                    fontWeight: active ? 500 : 400,
+                  }}
+                >
+                  {PROCEDURE_LABELS[proc] ?? proc}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div ref={containerRef} className="relative shrink-0" data-name="Procedure">

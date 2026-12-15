@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { motion } from "motion/react";
 import { Patient } from "../components/PatientList";
 import Header from "../components/Header";
-import BottomActions from "../components/BottomActions";
+import FaceliftHeader from "../components/facelift/FaceliftHeader";
 import RxPatientHeaderUpdated from "../imports/RxPatientHeaderUpdated-1120-1340";
 import svgPaths from "../imports/svg-h1v07yads";
 
@@ -10,16 +9,30 @@ interface ScanningSelectionProps {
   patient: Patient;
   onNext: (scanType: string) => void;
   onNavigateToMultiLayer?: () => void;
+  onNavigateToView?: () => void;
+  onHome?: () => void;
+  uiVariant?: "legacy" | "facelift";
 }
 
 // Helper function to calculate age from date of birth
+// DOB arrives as mm/dd/yyyy (legacy form) or yyyy-mm-dd (facelift date picker)
+const splitDob = (dob: string): [string, string, string] => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+    const [y, m, d] = dob.split("-");
+    return [m, d, y];
+  }
+  const [m, d, y] = dob.split("/");
+  return [m, d, y];
+};
+
 const calculateAge = (dateOfBirth: string): string => {
-  const [month, day, year] = dateOfBirth.split("/");
+  const [month, day, year] = splitDob(dateOfBirth);
   const birthDate = new Date(
     parseInt(year),
     parseInt(month) - 1,
     parseInt(day)
   );
+  if (isNaN(birthDate.getTime())) return "—";
   const today = new Date();
   let age = today.getFullYear() - birthDate.getFullYear();
   const monthDiff = today.getMonth() - birthDate.getMonth();
@@ -34,8 +47,9 @@ const calculateAge = (dateOfBirth: string): string => {
 
 // Format date to "Dec 10, 2025" format
 const formatDate = (dateOfBirth: string): string => {
-  const [month, day, year] = dateOfBirth.split("/");
+  const [month, day, year] = splitDob(dateOfBirth);
   const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+  if (isNaN(date.getTime())) return "—";
   const months = [
     "Jan",
     "Feb",
@@ -57,15 +71,17 @@ export default function ScanningSelection({
   patient,
   onNext,
   onNavigateToMultiLayer,
+  onNavigateToView,
+  onHome,
+  uiVariant = "legacy",
 }: ScanningSelectionProps) {
-  const [selectedScanType, setSelectedScanType] = useState<string | null>(null);
 
   // Study model card component
   const StudyModelCard = ({ onClick, layoutId }: { onClick: () => void; layoutId?: string }) => (
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="bg-[#009ace] content-stretch flex h-[261px] items-start justify-between px-[27px] py-[28px] relative rounded-[16px] shrink-0 flex-1 cursor-pointer transition-all hover:opacity-90"
+      className="bg-[#009ace] content-stretch flex h-[261px] items-start justify-between px-[27px] py-[28px] relative rounded-[16px] min-w-0 overflow-hidden cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
@@ -100,7 +116,7 @@ export default function ScanningSelection({
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="bg-[#0072a3] content-stretch flex h-[261px] items-start justify-between px-[24px] py-[22px] relative rounded-[16px] shrink-0 flex-1 cursor-pointer transition-all hover:opacity-90"
+      className="bg-[#0072a3] content-stretch flex h-[261px] items-start justify-between px-[24px] py-[22px] relative rounded-[16px] min-w-0 overflow-hidden cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
@@ -131,7 +147,7 @@ export default function ScanningSelection({
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="bg-[#005780] content-stretch flex h-[261px] items-start justify-between p-[28px] relative rounded-[16px] shrink-0 flex-1 cursor-pointer transition-all hover:opacity-90"
+      className="bg-[#005780] content-stretch flex h-[261px] items-start justify-between p-[28px] relative rounded-[16px] min-w-0 overflow-hidden cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
@@ -164,7 +180,7 @@ export default function ScanningSelection({
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="bg-[#008ec2] content-stretch flex flex-col h-[261px] items-start justify-between px-[30px] py-[28px] relative rounded-[16px] shrink-0 flex-1 cursor-pointer transition-all hover:opacity-90"
+      className="bg-[#008ec2] content-stretch flex flex-col h-[261px] items-start justify-between px-[30px] py-[28px] relative rounded-[16px] min-w-0 overflow-hidden cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
@@ -262,7 +278,7 @@ export default function ScanningSelection({
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="bg-[#006796] flex-[1_0_0] h-[261px] min-h-px min-w-px relative rounded-[16px] cursor-pointer transition-all hover:opacity-90"
+      className="bg-[#006796] h-[261px] min-h-px min-w-0 overflow-hidden relative rounded-[16px] cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
@@ -307,13 +323,13 @@ export default function ScanningSelection({
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="bg-[#005780] content-stretch flex flex-col h-[261px] items-start px-[30px] py-[28px] relative rounded-[16px] shrink-0 flex-1 cursor-pointer transition-all hover:opacity-90"
+      className="bg-[#005780] content-stretch flex flex-col h-[261px] items-start px-[30px] py-[28px] relative rounded-[16px] min-w-0 overflow-hidden cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
       <div className="content-stretch flex flex-col gap-[38px] items-end relative shrink-0 w-full">
-        <div className="grid-cols-[max-content] grid-rows-[max-content] inline-grid items-[start] justify-items-[start] leading-[0] relative shrink-0 w-full">
-          <div className="col-1 grid-cols-[max-content] grid-rows-[max-content] inline-grid items-[start] justify-items-[start] ml-0 mt-0 relative row-1">
+        <div className="leading-[0] relative shrink-0 w-full">
+          <div className="col-1 ml-0 mt-0 relative row-1 w-full">
             <p className="col-1 css-4hzbpn font-['Roboto:Medium',sans-serif] font-medium leading-[40px] ml-0 mt-0 relative row-1 text-[#f0f0f0] text-[32px] w-full max-w-[340px]" style={{ fontVariationSettings: "'wdth' 100" }}>
               Scan for surgical guide
             </p>
@@ -339,12 +355,12 @@ export default function ScanningSelection({
     <motion.div
       layoutId={layoutId}
       onClick={onClick}
-      className="h-[261px] relative shrink-0 flex-1 cursor-pointer transition-all hover:opacity-90"
+      className="h-[261px] relative min-w-0 overflow-hidden rounded-[16px] cursor-pointer transition-all hover:opacity-90"
       whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
     >
       <div className="absolute bg-[#003f5e] inset-0 rounded-[16px]" />
-      <div className="absolute content-stretch flex flex-col gap-[47px] h-[197px] items-end justify-center left-[29.5px] top-[28px] w-[341px]">
+      <div className="absolute content-stretch flex flex-col gap-[47px] h-[197px] items-end justify-center left-[29.5px] right-[29.5px] top-[28px]">
         <p className="css-4hzbpn font-['Roboto:Medium',sans-serif] font-medium leading-[40px] min-w-full relative shrink-0 text-[#f0f0f0] text-[32px] w-[min-content]" style={{ fontVariationSettings: "'wdth' 100" }}>
           All on X
         </p>
@@ -416,7 +432,17 @@ export default function ScanningSelection({
 
   return (
     <div className="h-screen flex flex-col bg-[#f5f5f5]">
-      <Header activeSteps={{ rx: true }} />
+      {uiVariant === "facelift" ? (
+        <FaceliftHeader
+          activeStep={0}
+          onGoHome={onHome}
+          onNavigateToScan={onNavigateToMultiLayer}
+          onNavigateToView={onNavigateToView}
+          hideVariantBadge
+        />
+      ) : (
+        <Header activeSteps={{ rx: true }} />
+      )}
       <RxPatientHeaderUpdated
         patient={patient}
         calculateAge={calculateAge}
@@ -424,13 +450,13 @@ export default function ScanningSelection({
       />
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col px-[46px] pt-[52px] pb-[40px]">
+      <div className="flex-1 min-h-0 overflow-auto flex flex-col px-[46px] pt-[52px] pb-[40px]">
         {/* White container with specified padding and styling */}
-        <div className="bg-white rounded-[8px] py-[40px] px-[40px] w-full">
+        <div className="bg-white rounded-[8px] py-[40px] px-[40px] w-full shrink-0">
           <div className="flex flex-col gap-[40px] w-full">
             {/* Title */}
             <div className="content-stretch flex items-center justify-between relative shrink-0 w-full">
-              <p className="css-4hzbpn font-['Roboto:Medium',sans-serif] font-medium leading-[40px] relative shrink-0 text-[32px] text-[rgba(0,0,0,0.93)] w-[779px]" style={{ fontVariationSettings: "'wdth' 100" }}>
+              <p className="css-4hzbpn font-['Roboto:Medium',sans-serif] font-medium leading-[40px] relative shrink-0 text-[32px] text-[rgba(0,0,0,0.93)]" style={{ fontVariationSettings: "'wdth' 100" }}>
                 What are you scanning today?
               </p>
             </div>
@@ -438,14 +464,14 @@ export default function ScanningSelection({
             {/* Card Rows Container */}
             <div className="content-stretch flex flex-col gap-[16px] items-start relative shrink-0 w-full">
               {/* Top Row - 3 cards */}
-              <div className="content-stretch flex items-center gap-[12px] relative shrink-0 w-full">
+              <div className="grid grid-cols-3 gap-[16px] relative w-full">
                 <StudyModelCard onClick={() => onNext("studyModel")} layoutId="card-studyModel" />
                 <InvisalignCard onClick={() => onNext("invisalign")} layoutId="card-invisalign" />
                 <FixedRestorativeCard onClick={() => onNext("fixed-restorative")} layoutId="card-fixed-restorative" />
               </div>
 
               {/* Bottom Row - 4 cards */}
-              <div className="content-stretch flex gap-[16px] items-center relative shrink-0 w-full">
+              <div className="grid grid-cols-4 gap-[16px] relative w-full">
                 <ApplianceCard onClick={() => onNext("appliances")} layoutId="card-appliances" />
                 <DenturesCard onClick={() => onNext("dentures")} layoutId="card-dentures" />
                 <SurgicalGuideCard onClick={() => onNext("surgicalGuide")} layoutId="card-surgicalGuide" />
@@ -455,13 +481,6 @@ export default function ScanningSelection({
           </div>
         </div>
       </div>
-
-      {/* Bottom Actions */}
-      <BottomActions
-        onNext={() => onNext(selectedScanType!)}
-        nextText="Next"
-        nextDisabled={!selectedScanType}
-      />
     </div>
   );
 }

@@ -1,4 +1,31 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { fl } from "./facelift/faceliftStyles";
+import toggleOnImg from "../assets/facelift/rx/toggle-on.svg";
+import toggleOffImg from "../assets/facelift/rx/toggle-off.svg";
+
+/** Sentence-case for the facelift labels ("New Sleeve Attached" -> "New sleeve attached"); keeps acronyms/brand casing (NIRI, iCast). */
+const toSentenceCase = (label: string) =>
+  label
+    .split(" ")
+    .map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w))
+    .join(" ");
+
+function FaceliftToggle({ label, isOn, onToggle }: ToggleProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isOn}
+      onClick={onToggle}
+      className="flex items-center gap-[8px] h-[60px] px-[16px] shrink-0 cursor-pointer rounded-[8px] hover:bg-[#f4f4f4] transition-colors"
+    >
+      <img src={isOn ? toggleOnImg : toggleOffImg} alt="" width={51.2} height={32} className="shrink-0" />
+      <span className="whitespace-nowrap min-w-[70px] text-left" style={{ fontFamily: fl.font, fontSize: 18, lineHeight: "28px", color: fl.textPrimary }}>
+        {toSentenceCase(label)}
+      </span>
+    </button>
+  );
+}
 
 interface TogglePieceProps {
   isOn: boolean;
@@ -44,7 +71,8 @@ function Toggle({ label, isOn, onToggle }: ToggleProps) {
   );
 }
 
-function Frame({ toggleStates, onToggle, labels, gap = 80, onPreTreatmentToggle }: { 
+function Frame({ toggleStates, onToggle, labels, gap = 80, onPreTreatmentToggle, facelift = false }: { 
+  facelift?: boolean,
   toggleStates: boolean[], 
   onToggle: (index: number) => void,
   labels: string[],
@@ -52,9 +80,11 @@ function Frame({ toggleStates, onToggle, labels, gap = 80, onPreTreatmentToggle 
   onPreTreatmentToggle?: (enabled: boolean) => void
 }) {
   return (
-    <div className="content-stretch flex items-center justify-start relative shrink-0 w-full" style={{ gap: `${gap}px` }}>
-      {labels.map((label, index) => (
-        <Toggle 
+    <div className="content-stretch flex flex-wrap items-center justify-start relative shrink-0 w-full" style={{ gap: `${facelift ? 64 : gap}px` }}>
+      {labels.map((label, index) => {
+        const ToggleComp = facelift ? FaceliftToggle : Toggle;
+        return (
+        <ToggleComp 
           key={label}
           label={label}
           isOn={toggleStates[index]}
@@ -65,7 +95,8 @@ function Frame({ toggleStates, onToggle, labels, gap = 80, onPreTreatmentToggle 
             }
           }}
         />
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -75,9 +106,11 @@ interface RxProps {
   labels?: string[];
   initialStates?: boolean[];
   onPreTreatmentToggle?: (enabled: boolean) => void;
+  /** 'facelift' = Flexible Rx design (no own border; parent card provides the surface) */
+  uiVariant?: 'legacy' | 'facelift';
 }
 
-export default function Rx({ variant = 'default', labels, initialStates, onPreTreatmentToggle }: RxProps) {
+export default function Rx({ variant = 'default', labels, initialStates, onPreTreatmentToggle, uiVariant = 'legacy' }: RxProps) {
   // Define variants
   const variantConfig = {
     default: {
@@ -159,6 +192,14 @@ export default function Rx({ variant = 'default', labels, initialStates, onPreTr
       return newStates;
     });
   };
+
+  if (uiVariant === 'facelift') {
+    return (
+      <div className="w-full" data-name="Rx">
+        <Frame toggleStates={toggleStates} onToggle={handleToggle} labels={toggleLabels} gap={config.gap} onPreTreatmentToggle={onPreTreatmentToggle} facelift />
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white relative rounded-[8px] size-full" data-name="Rx">

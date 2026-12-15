@@ -1,14 +1,42 @@
-import svgPaths from "../imports/svg-hvn2vjvjox";
+import { fl } from "./facelift/faceliftStyles";
+import iconNoImage from "../assets/facelift/rx/no-image.svg";
 
 interface AttachmentProps {
   onAddFromGallery?: () => void;
   onUploadWithCode?: () => void;
+  uiVariant?: "legacy" | "facelift";
 }
 
 export default function Attachment({
   onAddFromGallery,
   onUploadWithCode,
+  uiVariant = "legacy",
 }: AttachmentProps = {}) {
+  if (uiVariant === "facelift") {
+    return (
+      <div
+        className="w-full h-[400px] flex flex-col p-[28px] rounded-[16px] overflow-hidden"
+        style={{ background: fl.surface, boxShadow: "0px 4px 12px 0px rgba(0,0,0,0.08)", fontFamily: fl.font }}
+        data-name="Attachment"
+      >
+        <p className="font-medium" style={{ fontSize: 24, lineHeight: "36px", color: fl.textPrimary }}>
+          Attachments
+        </p>
+        <div className="flex-1 flex flex-col items-center justify-center gap-[16px] pb-[40px] text-center">
+          <img src={iconNoImage} alt="" width={24} height={24} />
+          <div className="flex flex-col items-center gap-[11px]">
+            <p style={{ fontSize: 18, lineHeight: "28px", color: fl.textSecondary }}>No attachments</p>
+            <p style={{ fontSize: 16, lineHeight: "24px", color: fl.textTertiary }}>
+              You can share external-related files, including images, videos and X-rays, with your lab.
+              <br />
+              To upload files use MyiTero.com
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-white relative rounded-[8px] w-full h-[580px] flex flex-col" data-name="Attachment">
       {/* Header */}

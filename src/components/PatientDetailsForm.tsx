@@ -1,6 +1,19 @@
 import { useState } from "react";
-import svgPaths from "../imports/svg-k51970xeub";
-import Header from "./Header";
+import FaceliftHeader from "./facelift/FaceliftHeader";
+import {
+  fl,
+  flCard,
+  flLabel,
+  flRequired,
+  flField,
+  flFieldText,
+  flMenu,
+  flSecondaryButton,
+} from "./facelift/faceliftStyles";
+import { color } from "../design-system/tokens";
+import iconSearch from "../assets/facelift/rx/search.svg";
+import iconChevronDown from "../assets/facelift/rx/chevron-down.svg";
+import iconCalendar from "../assets/facelift/rx/calendar.svg";
 import { Patient } from "./PatientList";
 import PatientSearchDialog from "./PatientSearchDialog";
 import DatePicker from "./DatePicker";
@@ -19,6 +32,7 @@ export default function PatientDetailsForm({ onBack, onPatients, onCreatePatient
   const [chartNumber, setChartNumber] = useState("");
   const [isPatientSearchOpen, setIsPatientSearchOpen] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showGenderMenu, setShowGenderMenu] = useState(false);
 
   const isCreateEnabled = firstName.trim() !== "" && lastName.trim() !== "";
 
@@ -42,304 +56,203 @@ export default function PatientDetailsForm({ onBack, onPatients, onCreatePatient
     setChartNumber("");
   };
 
+  const textInput = (
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+  ) => (
+    <label className="flex flex-col min-w-0">
+      <span style={flLabel}>{label}</span>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Placeholder text"
+        className="outline-none placeholder:text-[rgba(0,0,0,0.44)]"
+        style={{ ...flField({ bordered: false }), ...flFieldText(false), flex: "none" }}
+      />
+    </label>
+  );
+
+  const divider = <div className="w-full h-px shrink-0" style={{ background: fl.borderSubtle }} />;
+
   return (
     <div
-      style={{ fontFamily: "'Roboto', sans-serif" }}
-      className="bg-[#f5f5f5] flex flex-col min-h-screen"
-      // Use min-h-screen so the container grows with content but isn't overflow-hidden
-      // which was previously blocking pointer events
+      style={{ fontFamily: fl.font, background: fl.pageBg }}
+      className="flex flex-col min-h-screen"
     >
-      {/* Fixed-height header */}
-      <div className="shrink-0">
-        <Header 
-          activeSteps={{ rx: true }} 
-          onNavigateToScan={() => {
-            // When user clicks the step icon, create patient and proceed to scanning
-            if (isCreateEnabled) {
-              handleCreate();
-            }
-          }}
-        />
-      </div>
+      <FaceliftHeader
+        activeStep={0}
+        onGoHome={onBack}
+        onNavigateToScan={() => {
+          // Proceed to scanning once the required fields are filled
+          if (isCreateEnabled) handleCreate();
+        }}
+        hideVariantBadge
+      />
 
       {/* Scrollable content area */}
-      <div className="flex-1 overflow-auto px-[56px] pt-[40px] pb-[40px]">
-        {/* Title */}
-        <p
-          className="font-medium leading-[40px] text-[32px] text-[rgba(0,0,0,0.93)] mb-[20px]"
-          style={{ fontFamily: "'Roboto', sans-serif", fontVariationSettings: "'wdth' 100" }}
-        >
-          Patient details
-        </p>
-
+      <div className="flex-1 overflow-auto px-[56px] pt-[100px] pb-[40px]">
         {/* Form Card */}
-        <div
-          className="bg-white rounded-[8px] w-full"
-          style={{ border: "1px solid #e0e0e0" }}
-        >
-          {/* Inner white container with specific padding */}
-          <div className="bg-white rounded-[8px] py-[40px] px-[40px] relative">
+        <div className="flex flex-col gap-[24px] px-[24px] py-[20px] w-full" style={flCard}>
+          <p className="font-medium" style={{ fontSize: 24, lineHeight: "36px", color: fl.textPrimary }}>
+            Patient details
+          </p>
 
-            {/* Search + Clear buttons — absolute top-right of the card */}
-            <div className="absolute flex gap-[20px] items-center right-[40px] top-[20px]">
-              {/* Search Button */}
+          {divider}
+
+          {/* Search + Clear */}
+          <div className="flex justify-end gap-[8px]">
+            <button
+              type="button"
+              onClick={() => setIsPatientSearchOpen(true)}
+              title="Search patient"
+              className="hover:bg-[#f4f4f4] transition-colors"
+              style={{ ...flSecondaryButton, width: 60, padding: 12 }}
+            >
+              <img src={iconSearch} alt="Search patient" width={24} height={24} />
+            </button>
+            <button
+              type="button"
+              onClick={handleClear}
+              className="hover:bg-[#f4f4f4] transition-colors"
+              style={{ ...flSecondaryButton, minWidth: 100 }}
+            >
+              Clear
+            </button>
+          </div>
+
+          {/* Fields */}
+          <div className="grid grid-cols-2 gap-[16px]">
+            {textInput("First name", firstName, setFirstName)}
+            {textInput("Last name", lastName, setLastName)}
+
+            {/* Gender at birth */}
+            <div className="relative flex flex-col min-w-0">
+              <span style={flLabel}>
+                Gender at birth<span style={flRequired}>*</span>
+              </span>
               <button
                 type="button"
-                onClick={() => setIsPatientSearchOpen(true)}
-                className="flex items-center justify-center rounded-[4px] size-[48px] cursor-pointer"
-                style={{ backgroundColor: "#bfeafb", border: "1px solid #408dc1" }}
+                onClick={() => setShowGenderMenu((v) => !v)}
+                style={{ ...flField({ focused: showGenderMenu }), cursor: "pointer" }}
+                aria-haspopup="listbox"
+                aria-expanded={showGenderMenu}
               >
-                <div className="shrink-0 size-[24px]">
-                  <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 24 24">
-                    <path d={svgPaths.p32470e70} fill="#0067AC" />
-                  </svg>
-                </div>
-              </button>
-
-              {/* Clear Button */}
-              <button
-                type="button"
-                onClick={handleClear}
-                className="flex h-[48px] items-center justify-center px-[20px] rounded-[4px] cursor-pointer"
-                style={{ backgroundColor: "#f9f9f9", border: "1px solid #939598" }}
-              >
-                <span
-                  className="font-medium leading-[28px] text-[#3e3d40] text-[18px] text-center tracking-[0.2px] whitespace-nowrap"
-                  style={{ fontFamily: "'Roboto', sans-serif", fontVariationSettings: "'wdth' 100" }}
-                >
-                  Clear
+                <span style={flFieldText(false)}>
+                  {gender ? gender.charAt(0).toUpperCase() + gender.slice(1) : "Select an option"}
                 </span>
+                <img
+                  src={iconChevronDown}
+                  alt=""
+                  width={24}
+                  height={24}
+                  className={`shrink-0 transition-transform duration-200 ${showGenderMenu ? "rotate-180" : ""}`}
+                />
               </button>
-            </div>
-
-            {/* ── Row 1: First name + Last name ── */}
-            <div className="flex gap-[40px] items-center w-full mb-[40px]">
-              {/* First name */}
-              <div className="flex-1 min-w-0" style={{ borderBottom: "1px solid #b0b1b3" }}>
-                <div className="flex gap-[4px] items-center h-[52px]">
-                  <input
-                    type="text"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    placeholder="First name"
-                    className="flex-1 min-w-0 bg-transparent outline-none text-[#3e3d40] text-[18px] leading-[28px] placeholder:text-[#3e3d40]"
-                    style={{
-                      border: "none",
-                      padding: 0,
-                      fontFamily: "'Roboto', sans-serif",
-                      fontVariationSettings: "'wdth' 100",
-                    }}
-                  />
-                  {!firstName && (
-                    <span className="shrink-0 text-[#cb2f36] text-[14px] leading-[24px]">*</span>
-                  )}
-                </div>
-              </div>
-
-              {/* Last name */}
-              <div className="flex-1 min-w-0" style={{ borderBottom: "1px solid #b0b1b3" }}>
-                <div className="flex gap-[4px] items-center h-[52px]">
-                  <input
-                    type="text"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    placeholder="Last name"
-                    className="flex-1 min-w-0 bg-transparent outline-none text-[#3e3d40] text-[18px] leading-[28px] placeholder:text-[#3e3d40]"
-                    style={{
-                      border: "none",
-                      padding: 0,
-                      fontFamily: "'Roboto', sans-serif",
-                      fontVariationSettings: "'wdth' 100",
-                    }}
-                  />
-                  {!lastName && (
-                    <span className="shrink-0 text-[#cb2f36] text-[14px] leading-[24px]">*</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* ── Row 2: Gender + Date of birth ── */}
-            <div className="flex gap-[40px] items-center w-full mb-[40px]">
-              {/* Gender at birth */}
-              <div className="flex-1 min-w-0" style={{ borderBottom: "1px solid #b0b1b3" }}>
-                <div className="flex items-center justify-between h-[52px]">
-                  <span
-                    className="text-[#3e3d40] text-[18px] leading-[28px]"
-                    style={{ fontFamily: "'Roboto', sans-serif", fontVariationSettings: "'wdth' 100" }}
-                  >
-                    Gender at birth
-                  </span>
-                  <div className="flex gap-[24px] items-center pr-[30px]">
-                    {/* Male */}
-                    <label
-                      className="flex gap-[6px] items-center cursor-pointer"
-                      onClick={() => setGender("male")}
-                    >
-                      <div
-                        className="flex items-center justify-center rounded-full size-[20px]"
+              {showGenderMenu && (
+                <>
+                  <div className="fixed inset-0 z-[99]" onClick={() => setShowGenderMenu(false)} />
+                  <div style={{ ...flMenu, zIndex: 100 }} role="listbox">
+                    {(["male", "female"] as const).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        role="option"
+                        aria-selected={gender === g}
+                        onClick={() => {
+                          setGender(g);
+                          setShowGenderMenu(false);
+                        }}
+                        className="w-full text-left hover:bg-[#f4f4f4] transition-colors"
                         style={{
-                          border: `1px solid ${gender === "male" ? "#0067AC" : "#939598"}`,
-                          backgroundColor: "white",
+                          padding: "14px 16px",
+                          fontSize: 18,
+                          lineHeight: "28px",
+                          color: fl.textPrimary,
+                          background: gender === g ? "rgba(0,154,206,0.08)" : undefined,
                         }}
                       >
-                        {gender === "male" && (
-                          <div className="size-[10px] rounded-full bg-[#0067AC]" />
-                        )}
-                      </div>
-                      <span
-                        className="text-[#3e3d40] text-[18px] leading-[28px]"
-                        style={{ fontFamily: "'Roboto', sans-serif", fontVariationSettings: "'wdth' 100" }}
-                      >
-                        Male
-                      </span>
-                    </label>
-
-                    {/* Female */}
-                    <label
-                      className="flex gap-[6px] items-center cursor-pointer"
-                      onClick={() => setGender("female")}
-                    >
-                      <div
-                        className="flex items-center justify-center rounded-full size-[20px]"
-                        style={{
-                          border: `1px solid ${gender === "female" ? "#0067AC" : "#939598"}`,
-                          backgroundColor: "white",
-                        }}
-                      >
-                        {gender === "female" && (
-                          <div className="size-[10px] rounded-full bg-[#0067AC]" />
-                        )}
-                      </div>
-                      <span
-                        className="text-[#3e3d40] text-[18px] leading-[28px]"
-                        style={{ fontFamily: "'Roboto', sans-serif", fontVariationSettings: "'wdth' 100" }}
-                      >
-                        Female
-                      </span>
-                    </label>
+                        {g === "male" ? "Male" : "Female"}
+                      </button>
+                    ))}
                   </div>
-                </div>
-              </div>
+                </>
+              )}
+            </div>
 
-              {/* Date of birth */}
-              <div className="flex-1 min-w-0 relative" style={{ borderBottom: "1px solid #b0b1b3" }}>
-                <div
-                  className="flex items-center justify-between h-[52px] cursor-pointer"
-                  onClick={() => setShowDatePicker(!showDatePicker)}
-                >
-                  <span
-                    className="text-[#3e3d40] text-[18px] leading-[28px]"
-                    style={{ fontFamily: "'Roboto', sans-serif", fontVariationSettings: "'wdth' 100" }}
-                  >
-                    {dateOfBirth
-                      ? new Date(dateOfBirth + "T00:00:00").toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })
-                      : "Date of birth"}
-                  </span>
+            {/* Date of birth */}
+            <div className="relative flex flex-col min-w-0">
+              <span style={flLabel}>Date of birth</span>
+              <button
+                type="button"
+                onClick={() => setShowDatePicker(!showDatePicker)}
+                style={{ ...flField({ focused: showDatePicker, bordered: false }), cursor: "pointer" }}
+              >
+                <span style={flFieldText(!dateOfBirth)}>
+                  {dateOfBirth
+                    ? (() => {
+                        const [y, m, d] = dateOfBirth.split("-");
+                        return `${m}.${d}.${y}`;
+                      })()
+                    : "mm.dd.yyyy"}
+                </span>
+                <img src={iconCalendar} alt="" width={24} height={24} className="shrink-0" />
+              </button>
 
-                  {/* Calendar icon button */}
-                  <div className="relative shrink-0">
-                    <button
-                      type="button"
-                      className="size-[32px] cursor-pointer bg-transparent"
-                      style={{ border: "none", padding: 0 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowDatePicker(!showDatePicker);
+              {/* DatePicker dropdown */}
+              {showDatePicker && (
+                <>
+                  {/* Backdrop to close on outside click */}
+                  <div
+                    className="fixed inset-0 z-[99]"
+                    onClick={() => setShowDatePicker(false)}
+                  />
+                  <div className="absolute top-[100%] mt-[4px] right-0 z-[100] shadow-lg">
+                    <DatePicker
+                      selectedDate={dateOfBirth ? new Date(dateOfBirth + "T00:00:00") : undefined}
+                      onDateChange={(date) => {
+                        if (date) {
+                          const year = date.getFullYear();
+                          const month = String(date.getMonth() + 1).padStart(2, "0");
+                          const day = String(date.getDate()).padStart(2, "0");
+                          setDateOfBirth(`${year}-${month}-${day}`);
+                        } else {
+                          setDateOfBirth("");
+                        }
+                        setShowDatePicker(false);
                       }}
-                    >
-                      <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 32 32">
-                        <path d={svgPaths.p27287472} fill="#80D6F7" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-
-                {/* DatePicker dropdown */}
-                {showDatePicker && (
-                  <>
-                    {/* Backdrop to close on outside click */}
-                    <div
-                      className="fixed inset-0 z-[99]"
-                      onClick={() => setShowDatePicker(false)}
                     />
-                    <div className="absolute top-[56px] right-0 z-[100] shadow-lg">
-                      <DatePicker
-                        selectedDate={dateOfBirth ? new Date(dateOfBirth + "T00:00:00") : undefined}
-                        onDateChange={(date) => {
-                          if (date) {
-                            const year = date.getFullYear();
-                            const month = String(date.getMonth() + 1).padStart(2, "0");
-                            const day = String(date.getDate()).padStart(2, "0");
-                            setDateOfBirth(`${year}-${month}-${day}`);
-                          } else {
-                            setDateOfBirth("");
-                          }
-                          setShowDatePicker(false);
-                        }}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* ── Row 3: Chart number (half width) ── */}
-            <div className="flex gap-[40px] items-center w-full mb-[40px]">
-              <div
-                className="min-w-0"
-                style={{ borderBottom: "1px solid #b0b1b3", width: "calc(50% - 20px)" }}
-              >
-                <div className="flex gap-[4px] items-center h-[52px]">
-                  <input
-                    type="text"
-                    value={chartNumber}
-                    onChange={(e) => setChartNumber(e.target.value)}
-                    placeholder="Chart number"
-                    className="flex-1 min-w-0 bg-transparent outline-none text-[#3e3d40] text-[18px] leading-[28px] placeholder:text-[#3e3d40]"
-                    style={{
-                      border: "none",
-                      padding: 0,
-                      fontFamily: "'Roboto', sans-serif",
-                      fontVariationSettings: "'wdth' 100",
-                    }}
-                  />
-                </div>
-              </div>
-              {/* Empty right half to match layout */}
-              <div className="flex-1" />
-            </div>
+            {textInput("Chart number", chartNumber, setChartNumber)}
+          </div>
 
-            {/* ── Create button ── */}
-            <div className="flex items-start justify-end w-full">
-              <button
-                type="button"
-                onClick={handleCreate}
-                disabled={!isCreateEnabled}
-                className="flex h-[64px] items-center justify-center px-[24px] rounded-[4px] transition-colors"
-                style={{
-                  minWidth: 120,
-                  backgroundColor: isCreateEnabled ? "#bfeafb" : "#f0f0f0",
-                  border: `1px solid ${isCreateEnabled ? "#408dc1" : "#d1d1d1"}`,
-                  cursor: isCreateEnabled ? "pointer" : "not-allowed",
-                }}
-              >
-                <span
-                  className="font-medium leading-[32px] text-[20px] text-center whitespace-nowrap"
-                  style={{
-                    fontFamily: "'Roboto', sans-serif",
-                    fontVariationSettings: "'wdth' 100",
-                    color: isCreateEnabled ? "#0067ac" : "#b0b1b3",
-                  }}
-                >
-                  Next
-                </span>
-              </button>
-            </div>
+          {divider}
+
+          {/* Next */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={!isCreateEnabled}
+              className="flex items-center justify-center transition-colors"
+              style={{
+                width: 140,
+                height: 60,
+                borderRadius: 8,
+                fontSize: 18,
+                lineHeight: "28px",
+                background: isCreateEnabled ? color.primary : fl.disabledBg,
+                color: isCreateEnabled ? color.textOnPrimary : fl.disabledText,
+                cursor: isCreateEnabled ? "pointer" : "not-allowed",
+              }}
+            >
+              Next
+            </button>
           </div>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { WAND_COLORS, ARROW_COLORS } from '../components/scan-guidance/wandColors';
 // Dev-only element picker: point at any element, click, and a reference to it is copied to the clipboard,
 // ready to paste into a chat with Claude ("fix this"). Framework-neutral; names the owning component and its
 // source file where the dev build exposes it:
@@ -393,14 +394,25 @@ const WAND_CONTROLS = [
   { key: 'wspeed', label: 'Wand speed', css: '--wand-speed', min: 0.25, max: 3, step: 0.05, def: 1, unit: '' },
   { key: 'aspeed', label: 'Arrow speed', css: '--arrow-speed', min: 0.25, max: 3, step: 0.05, def: 1, unit: '' },
   { key: 'opacity', label: 'Opacity', css: '--wand-opacity', min: 0.1, max: 1, step: 0.01, def: 1, unit: '' },
+  { key: 'sopacity', follows: 'opacity', label: 'Opacity (guidance off)', css: '--wand-static-opacity', min: 0.1, max: 1, step: 0.01, def: 1, unit: '' },
+  { key: 'sstroke', follows: 'stroke', label: 'Line width (guidance off)', css: '--wand-static-stroke', min: 0.5, max: 8, step: 0.1, def: 2.7, unit: '' },
 ] as const;
 const WAND_STORE = 'element-picker:wand';
+
+type Opt = [string, string];
+const GRAY_KEYS = ['fog', 'silver', 'steel', 'ash', 'flat-fog', 'flat-silver', 'flat-steel'];
+const GLASS_KEYS = ['deepsea', 'twilight', 'amethyst', 'rose', 'tealglass', 'amber', 'smoke'];
+const COLOR_NAMES: Record<string, string> = { primary: 'Primary blue', deepsea: 'Deep sea', tealglass: 'Teal glass', match: 'Match wand' };
+const colorName = (k: string) => COLOR_NAMES[k] ?? (k.replace(/^flat-/, '').replace(/^./, (c) => c.toUpperCase()));
+const swatchBg = (stops: string[]) => (stops[0] === stops[2] ? stops[0] : `linear-gradient(135deg, ${stops[0]}, ${stops[1]} 55%, ${stops[2]})`);
 
 function installWandPanel(): void {
   let vals: Record<string, number> = {};
   try { vals = JSON.parse(localStorage.getItem(WAND_STORE) || '{}'); } catch { /* ignore */ }
   const apply = () => {
     for (const c of WAND_CONTROLS) {
+      // "Without guidance" sliders stay unset until moved, so the still wand follows the guided value
+      if ('follows' in c && vals[c.key] === undefined) { document.documentElement.style.removeProperty(c.css); continue; }
       const v = vals[c.key] ?? c.def;
       document.documentElement.style.setProperty(c.css, `${v}${c.unit}`);
     }
@@ -408,109 +420,385 @@ function installWandPanel(): void {
   };
   apply();
 
+  const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text) n.textContent = text;
+    return n;
+  };
+
   const btn = el('button', 'wandbtn') as unknown as HTMLButtonElement;
   btn.type = 'button';
   btn.textContent = 'Wand';
-  btn.title = 'Adjust the scan-guidance wand outline';
+  btn.title = 'Adjust the scan-guidance wand';
   const panel = el('div', 'wand');
   panel.style.display = 'none';
-  panel.innerHTML = '<b>Wand guidance</b>';
-  const outputs: Record<string, HTMLSpanElement> = {};
-  for (const c of WAND_CONTROLS) {
-    const row = document.createElement('label');
-    const name = document.createElement('span');
-    name.textContent = c.label;
-    const input = document.createElement('input');
-    input.type = 'range';
-    Object.assign(input, { min: String(c.min), max: String(c.max), step: String(c.step), value: String(vals[c.key] ?? c.def) });
-    const out = document.createElement('span');
-    out.className = 'v';
-    out.textContent = String(vals[c.key] ?? c.def);
-    outputs[c.key] = out;
-    input.addEventListener('input', () => { vals[c.key] = Number(input.value); out.textContent = input.value; apply(); });
-    row.append(name, input, out);
-    panel.append(row);
+
+  // ── Header ──
+  const head = h('div', 'w-head');
+  head.append(h('b', '', 'Wand guidance'));
+  const COLLAPSE_KEY = `${WAND_STORE}:collapsed`;
+  const fold = h('button', 'w-x w-fold', '▾');
+  fold.title = 'Collapse / expand';
+  const setCollapsed = (c: boolean) => {
+    panel.classList.toggle('collapsed', c);
+    fold.textContent = c ? '▴' : '▾';
+    try { localStorage.setItem(COLLAPSE_KEY, c ? '1' : '0'); } catch { /* ignore */ }
+  };
+  fold.addEventListener('click', () => setCollapsed(!panel.classList.contains('collapsed')));
+  head.addEventListener('dblclick', () => setCollapsed(!panel.classList.contains('collapsed')));
+  const close = h('button', 'w-x', '✕');
+  close.title = 'Close';
+  close.addEventListener('click', () => { panel.style.display = 'none'; syncView(); });
+  const headBtns = h('div', 'w-headbtns');
+  headBtns.append(fold, close);
+  head.append(headBtns);
+
+  // ── Tabs ──
+  const TABS = ['Look', 'Motion', 'Shape', 'Layout', 'Saved'] as const;
+  const tabBar = h('div', 'w-tabs');
+  const body = h('div', 'w-body');
+  const pages: Record<string, HTMLElement> = {};
+  const tabBtns: Record<string, HTMLButtonElement> = {};
+  const TAB_KEY = `${WAND_STORE}:tab`;
+  let view: 'on' | 'off' = 'on';   // on = with scan guidance, off = without it (the wand stays still, no arrows)
+  const showTab = (t: string) => {
+    if (view === 'off' && t === 'Motion') t = 'Look';   // nothing moves without guidance
+    for (const k of TABS) { pages[k].hidden = k !== t; tabBtns[k].classList.toggle('on', k === t); }
+    try { localStorage.setItem(TAB_KEY, t); } catch { /* ignore */ }
+  };
+  const modes = h('div', 'w-tabs w-modes');
+  const modeBtns = (['on', 'off'] as const).map((m) => {
+    const b = h('button', '', m === 'on' ? 'With scan guidance' : 'Without guidance');
+    b.title = m === 'on' ? 'The wand moves and shows arrows' : 'The wand stays still, with no arrows — previewed live';
+    b.addEventListener('click', () => setView(m));
+    modes.append(b);
+    return b;
+  });
+  // While the panel is open the tab picks the wand's look ('static' also renders it still); closed, the app decides.
+  const syncView = () => {
+    if (panel.style.display === 'none') delete document.documentElement.dataset.wandView;
+    else document.documentElement.dataset.wandView = view === 'off' ? 'static' : 'guided';
+  };
+  const setView = (m: 'on' | 'off') => {
+    view = m;
+    syncView();
+    modeBtns.forEach((b, i) => b.classList.toggle('on', (i === 0) === (m === 'on')));
+    for (const { el: e, mode } of modeSecs) e.hidden = mode !== 'both' && mode !== m;
+    tabBtns.Motion.hidden = m === 'off';
+    if (m === 'off' && pages.Motion && !pages.Motion.hidden) showTab('Look');
+  };
+  for (const t of TABS) {
+    const b = h('button', '', t);
+    b.addEventListener('click', () => showTab(t));
+    tabBtns[t] = b; tabBar.append(b);
+    pages[t] = h('div', 'w-page'); pages[t].hidden = true; body.append(pages[t]);
   }
-  const flag = (label: string, attr: 'wand3d' | 'wandArrows' | 'wandBottom' | 'wandForce', onValue: 'on' | 'off', def: boolean) => {
-    const row = document.createElement('label');
-    row.className = 'flag';
-    const box = document.createElement('input');
+
+  const resetters: (() => void)[] = [];
+  const summary: (() => string)[] = [];
+  const repaints: (() => void)[] = [];                                   // sliders redraw themselves after a preset is applied
+  const choiceSet: Record<string, (v: string) => void> = {};            // every choice control, by data attribute
+  const choiceOpts: Record<string, string[]> = {};
+  const toggleSet: Record<string, (on: boolean) => void> = {};
+  // Sections belong to one view: "on" = with scan guidance, "off" = without it (the still wand), or both.
+  const modeSecs: { el: HTMLElement; mode: 'on' | 'off' | 'both' }[] = [];
+  const section = (page: string, title: string, mode: 'on' | 'off' | 'both' = 'both') => {
+    const s = h('section', 'w-sec');
+    modeSecs.push({ el: s, mode });
+    const t = h('div', 'w-title', title);
+    s.append(t);
+    pages[page].append(s);
+    return s;
+  };
+
+  // ── Sliders: name, live value, and a reset arrow that appears once the value is changed ──
+  const slider = (page: string, sec: HTMLElement, key: string) => {
+    const c = WAND_CONTROLS.find((x) => x.key === key)!;
+    const row = h('div', 'w-slider');
+    const top = h('div', 'w-row');
+    const name = h('span', 'w-name', c.label);
+    const out = h('span', 'w-val');
+    const rs = h('button', 'w-reset', '↺');
+    rs.title = 'Back to default';
+    top.append(name, out, rs);
+    const input = h('input');
+    input.type = 'range';
+    Object.assign(input, { min: String(c.min), max: String(c.max), step: String(c.step) });
+    const inherited = () => ('follows' in c ? vals[c.follows] : undefined) ?? c.def;
+    const paint = () => {
+      const v = vals[c.key] ?? inherited();
+      input.value = String(v);
+      out.textContent = `${Math.round(v * 100) / 100}${c.unit}`;
+      rs.style.visibility = v === inherited() ? 'hidden' : 'visible';
+      const pct = ((v - c.min) / (c.max - c.min)) * 100;
+      input.style.setProperty('--p', `${pct}%`);
+    };
+    input.addEventListener('input', () => { vals[c.key] = Number(input.value); apply(); repaints.forEach((r) => r()); });
+    rs.addEventListener('click', () => { delete vals[c.key]; apply(); repaints.forEach((r) => r()); });
+    resetters.push(() => { delete vals[c.key]; paint(); });
+    summary.push(() => `${c.label}: ${vals[c.key] ?? inherited()}${c.unit}`);
+    repaints.push(paint);
+    paint();
+    row.append(top, input);
+    sec.append(row);
+  };
+
+  // ── Toggles (switches) ──
+  const toggle = (sec: HTMLElement, label: string, attr: 'wand3d' | 'wandArrows' | 'wandBottom' | 'wandForce', def: boolean, hint = '') => {
+    const row = h('label', 'w-switch');
+    const box = h('input');
     box.type = 'checkbox';
     const key = `${WAND_STORE}:${attr}`;
-    let saved: string | null = null;
-    if (attr !== 'wandForce') { try { saved = localStorage.getItem(key); } catch { /* ignore */ } } // the test toggle always starts off
-    box.checked = saved === null ? def : saved === '1';
+    const read = (): boolean => {
+      let saved: string | null = null;
+      if (attr !== 'wandForce') { try { saved = localStorage.getItem(key); } catch { /* ignore */ } } // the test toggle always starts off
+      return saved === null ? def : saved === '1';
+    };
     const sync = () => {
       const on = box.checked;
-      // wand3d: attribute present = on. wandArrows: attribute 'off' = hidden.
-      if (attr === 'wand3d') document.documentElement.dataset.wand3d = on ? 'on' : 'off';
-      else if (attr === 'wandForce') document.documentElement.dataset.wandForce = on ? 'on' : 'off';
-      else if (attr === 'wandBottom') document.documentElement.dataset.wandBottom = on ? 'on' : 'off';
-      else document.documentElement.dataset.wandArrows = on ? 'on' : 'off';
+      document.documentElement.dataset[attr] = on ? 'on' : 'off';
       try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* ignore */ }
     };
+    if (attr !== 'wandForce') toggleSet[attr] = (on) => { box.checked = on; sync(); };
+    box.checked = read();
     box.addEventListener('change', sync);
     sync();
-    row.append(box, document.createTextNode(label));
-    panel.append(row);
+    const text = h('span', 'w-name', label);
+    if (hint) text.append(h('small', '', hint));
+    row.append(text, box, h('i'));
+    sec.append(row);
+    resetters.push(() => { box.checked = def; sync(); });
+    summary.push(() => `${label}: ${box.checked ? 'on' : 'off'}`);
   };
-  const choice = (label: string, attr: 'wandMotion' | 'arrowMotion' | 'wandColor' | 'wandStyle' | 'arrowColor', options: [string, string][]) => {
-    const row = document.createElement('label');
-    row.style.gridTemplateColumns = '84px 1fr';
-    const name = document.createElement('span');
-    name.textContent = label;
-    const sel = document.createElement('select');
-    for (const [value, text] of options) sel.add(new Option(text, value));
-    const key = `${WAND_STORE}:${attr}:v2`;
+
+  // ── Choices: shared storage / data-attribute logic ──
+  type ChoiceAttr = 'wandMotion' | 'arrowMotion' | 'wandColor' | 'wandStyle' | 'arrowColor' | 'wandFlip' | 'staticColor' | 'staticStyle';
+  const bindChoice = (attr: ChoiceAttr, options: Opt[], onChange: (v: string) => void) => {
+    const key = `${WAND_STORE}:${attr}:${attr.startsWith('static') ? 'v3' : 'v2'}`;
     let saved: string | null = null;
     try { saved = localStorage.getItem(key); } catch { /* ignore */ }
-    sel.value = saved && options.some(([v]) => v === saved) ? saved : options[0][0];
-    const sync = () => {
-      document.documentElement.dataset[attr] = sel.value;
-      try { localStorage.setItem(key, sel.value); } catch { /* ignore */ }
+    const set = (v: string) => {
+      document.documentElement.dataset[attr] = v;
+      try { localStorage.setItem(key, v); } catch { /* ignore */ }
+      onChange(v);
     };
-    sel.addEventListener('change', sync);
-    sync();
-    row.append(name, sel);
-    panel.append(row);
+    choiceSet[attr] = set;
+    choiceOpts[attr] = options.map(([v]) => v);
+    set(saved && options.some(([v]) => v === saved) ? saved : options[0][0]);
+    resetters.push(() => set(options[0][0]));
+    return set;
   };
-  choice('Wand style', 'wandStyle', [['glass', '3D glass'], ['outline', 'Outline only']]);
-  choice('Wand color', 'wandColor', [
-    ['primary', 'Gradient · Primary blue'], ['ocean', 'Gradient · Ocean'], ['lagoon', 'Gradient · Lagoon'], ['aurora', 'Gradient · Aurora'],
-    ['graphite', 'Gradient · Graphite'], ['ink', 'Gradient · Ink'], ['emerald', 'Gradient · Emerald'], ['violet', 'Gradient · Violet'], ['sunset', 'Gradient · Sunset'],
-    ['flat-primary', 'Flat · Primary blue'], ['flat-navy', 'Flat · Navy'], ['flat-charcoal', 'Flat · Charcoal'], ['flat-black', 'Flat · Black'],
-    ['flat-slate', 'Flat · Slate'], ['flat-teal', 'Flat · Teal'], ['flat-emerald', 'Flat · Emerald'], ['flat-violet', 'Flat · Violet'],
-    ['flat-coral', 'Flat · Coral'], ['flat-amber', 'Flat · Amber'],
-  ]);
-  choice('Arrow color', 'arrowColor', [['primary', 'Primary gradient'], ['match', 'Match wand color']]);
-  choice('Wand motion', 'wandMotion', [['both', 'Tilt + rock'], ['tilt', 'Tilt only'], ['rock', 'Rock only'], ['closer', 'Get closer 01'], ['closer2', 'Get closer 02'], ['still', 'Still']]);
-  choice('Arrow motion', 'arrowMotion', [['auto', 'Follow wand'], ['both', 'Left/right + up/down'], ['tilt', 'Left / right'], ['rock', 'Up / down'], ['closer', 'Get closer 01'], ['closer2', 'Get closer 02']]);
-  flag('3D wand (tilt / rock modes)', 'wand3d', 'on', true);
-  flag('Keep animating (test all)', 'wandForce', 'on', false);
-  flag('Arrows', 'wandArrows', 'on', true);
-  flag('Closing line at the bottom', 'wandBottom', 'on', true);
-  const actions = document.createElement('div');
-  const reset = document.createElement('button');
-  reset.textContent = 'Reset';
-  reset.addEventListener('click', () => {
-    vals = {};
-    panel.querySelectorAll('input[type=range]').forEach((i, n) => { i.value = String(WAND_CONTROLS[n].def); outputs[WAND_CONTROLS[n].key].textContent = String(WAND_CONTROLS[n].def); });
+
+  /** Pill buttons — best for 2–6 options. */
+  const chips = (sec: HTMLElement, label: string, attr: ChoiceAttr, options: Opt[]) => {
+    const row = h('div', 'w-choice');
+    row.append(h('div', 'w-name', label));
+    const wrap = h('div', 'w-chips');
+    const bs = options.map(([v, text]) => {
+      const b = h('button', '', text);
+      b.addEventListener('click', () => set(v));
+      wrap.append(b);
+      return [v, b] as const;
+    });
+    const set = bindChoice(attr, options, (v) => bs.forEach(([k, b]) => b.classList.toggle('on', k === v)));
+    row.append(wrap);
+    sec.append(row);
+    summary.push(() => `${label}: ${document.documentElement.dataset[attr]}`);
+  };
+
+  /** Colour swatches grouped under small headings; the name of the hovered / chosen colour is shown beside the title. */
+  const swatches = (sec: HTMLElement, label: string, attr: ChoiceAttr, groups: [string, [string, string[] | null][]][]) => {
+    const row = h('div', 'w-choice');
+    const top = h('div', 'w-row');
+    const name = h('span', 'w-name', label);
+    const cur = h('span', 'w-val');
+    top.append(name, cur);
+    row.append(top);
+    const stopsOf = (k: string) => groups.flatMap(([, items]) => items).find(([x]) => x === k)?.[1] ?? null;
+    // The chosen colour's hex codes — click one to copy it
+    const hex = h('div', 'w-hex');
+    const showHex = (k: string) => {
+      hex.replaceChildren();
+      const stops = stopsOf(k);
+      if (!stops) { hex.append(h('span', 'w-hexnote', 'Uses the wand color')); return; }
+      for (const c of stops[0] === stops[2] ? [stops[0]] : stops) {
+        const b = h('button', '');
+        b.title = `Copy ${c}`;
+        const dot = h('i'); dot.style.background = c;
+        b.append(dot, document.createTextNode(c));
+        b.addEventListener('click', () => { navigator.clipboard?.writeText(c).then(() => flash(`Copied ${c}`)); });
+        hex.append(b);
+      }
+    };
+    row.append(hex);
+    const all: Opt[] = groups.flatMap(([, items]) => items.map(([k]) => [k, colorName(k)] as Opt));
+    const bs: [string, HTMLButtonElement][] = [];
+    for (const [gname, items] of groups) {
+      if (groups.length > 1) row.append(h('div', 'w-group', gname));
+      const grid = h('div', 'w-sw');
+      for (const [k, stops] of items) {
+        const b = h('button', stops ? '' : 'match');
+        b.title = colorName(k);
+        if (stops) b.style.background = swatchBg(stops); else b.textContent = '=';
+        b.addEventListener('click', () => set(k));
+        b.addEventListener('mouseenter', () => { cur.textContent = colorName(k); });
+        b.addEventListener('mouseleave', () => { cur.textContent = colorName(document.documentElement.dataset[attr] || ''); });
+        grid.append(b); bs.push([k, b]);
+      }
+      row.append(grid);
+    }
+    const set = bindChoice(attr, all, (v) => { cur.textContent = colorName(v); showHex(v); bs.forEach(([k, b]) => b.classList.toggle('on', k === v)); });
+    sec.append(row);
+    summary.push(() => { const k = document.documentElement.dataset[attr] || ''; return `${label}: ${colorName(k)}${stopsOf(k) ? ' (' + [...new Set(stopsOf(k)!)].join(', ') + ')' : ''}`; });
+  };
+
+  // ── LOOK ──
+  const wandKeys = Object.keys(WAND_COLORS);
+  const gradients = wandKeys.filter((k) => !k.startsWith('flat-') && !GLASS_KEYS.includes(k) && !GRAY_KEYS.includes(k));
+  const grays = wandKeys.filter((k) => GRAY_KEYS.includes(k));
+  const glass = wandKeys.filter((k) => GLASS_KEYS.includes(k));
+  const flats = wandKeys.filter((k) => k.startsWith('flat-') && !GRAY_KEYS.includes(k));
+  const pick = (keys: string[]): [string, string[]][] => keys.map((k) => [k, WAND_COLORS[k]]);
+  const STYLES: Opt[] = [['glass', '3D glass'], ['outline', 'Outline'], ['ghost', 'Ghost (see-through)']];
+  const colorGroups: [string, [string, string[] | null][]][] = [
+    ['Gradient', pick(gradients)], ['Gray & clear', pick(grays)], ['Glass tint', pick(glass)], ['Flat', pick(flats)],
+  ];
+  const look = section('Look', 'Wand', 'on');
+  chips(look, 'Style', 'wandStyle', STYLES);
+  swatches(look, 'Color', 'wandColor', colorGroups);
+  slider('Look', look, 'opacity');
+  slider('Look', look, 'stroke');
+  const lookStatic = section('Look', 'Wand · without guidance', 'off');
+  lookStatic.append(h('p', 'w-note', 'What users see with scan guidance off: the wand stays still, with no arrows.'));
+  chips(lookStatic, 'Style', 'staticStyle', [['same', 'Same as with guidance'], ...STYLES]);
+  swatches(lookStatic, 'Color', 'staticColor', [['Same as with guidance', [['match', null]]], ...colorGroups]);
+  slider('Look', lookStatic, 'sopacity');
+  slider('Look', lookStatic, 'sstroke');
+  const lookArrows = section('Look', 'Arrows', 'on');
+  swatches(lookArrows, 'Color', 'arrowColor', [['', [['primary', ARROW_COLORS.primary], ['match', null], ...Object.keys(ARROW_COLORS).filter((k) => k !== 'primary').map((k): [string, string[]] => [k, ARROW_COLORS[k]])]]]);
+  toggle(lookArrows, 'Show arrows', 'wandArrows', true);
+
+  // ── MOTION ──
+  const motion = section('Motion', 'Wand', 'on');
+  chips(motion, 'Movement', 'wandMotion', [['both', 'Tilt + rock'], ['tilt', 'Tilt'], ['rock', 'Rock'], ['closer', 'Closer 1'], ['closer2', 'Closer 2'], ['closer3', 'Closer 3 · dive'], ['closer4', 'Closer 4 · taps'], ['closer5', 'Closer 5 · depth'], ['closer6', 'Closer 6 · tunnel'], ['closer7', 'Closer 7 · static'], ['still', 'Still']]);
+  slider('Motion', motion, 'wspeed');
+  toggle(motion, '3D wand', 'wand3d', true, 'tilt / rock modes');
+  const motionArrows = section('Motion', 'Arrows', 'on');
+  chips(motionArrows, 'Movement', 'arrowMotion', [['auto', 'Follow wand'], ['both', 'Both'], ['tilt', 'Left / right'], ['rock', 'Up / down'], ['closer', 'Closer 1'], ['closer2', 'Closer 2'], ['closer3', 'Closer 3'], ['closer4', 'Closer 4'], ['closer5', 'Closer 5'], ['closer6', 'Closer 6'], ['closer7', 'Closer 7']]);
+  slider('Motion', motionArrows, 'aspeed');
+  const test = section('Motion', 'Testing', 'on');
+  toggle(test, 'Keep animating', 'wandForce', false, 'even when guidance is off');
+
+  // ── SHAPE ──
+  const shape = section('Shape', 'Orientation');
+  chips(shape, 'Scan window', 'wandFlip', [['default', 'At bottom'], ['flip', 'At top']]);
+  const corners = section('Shape', 'Corners');
+  slider('Shape', corners, 'rtop');
+  slider('Shape', corners, 'rbottom');
+  toggle(corners, 'Closing line at the bottom', 'wandBottom', true);
+
+  // ── LAYOUT ──
+  const size = section('Layout', 'Size & position');
+  slider('Layout', size, 'scale');
+  slider('Layout', size, 'dx');
+  slider('Layout', size, 'dy');
+
+  // ── SAVED: keep a look (colors, opacity, style, motion…) and bring it back with one tap, e.g. to show people different options ──
+  type Snap = { vals: Record<string, number>; choices: Record<string, string>; toggles: Record<string, boolean> };
+  type Preset = { id: string; name: string; snap: Snap };
+  const PRESETS_KEY = `${WAND_STORE}:presets`;
+  const TOGGLES = ['wand3d', 'wandArrows', 'wandBottom'];
+  let presets: Preset[] = [];
+  try { presets = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]'); } catch { /* ignore */ }
+  const persist = () => { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(presets)); } catch { /* ignore */ } };
+  const snapshot = (): Snap => ({
+    vals: { ...vals },
+    choices: Object.fromEntries(Object.keys(choiceSet).map((a) => [a, document.documentElement.dataset[a] ?? ''])),
+    toggles: Object.fromEntries(TOGGLES.map((a) => [a, document.documentElement.dataset[a] !== 'off'])),
+  });
+  const applySnap = (sn: Snap) => {
+    vals = { ...sn.vals };
     apply();
+    repaints.forEach((r) => r());
+    for (const [a, v] of Object.entries(sn.choices)) if (choiceOpts[a]?.includes(v)) choiceSet[a](v);
+    for (const [a, on] of Object.entries(sn.toggles)) toggleSet[a]?.(on);
+  };
+  const STYLE_NAMES: Record<string, string> = { glass: '3D glass', outline: 'Outline', ghost: 'Ghost' };
+  const lookLine = (style: string | undefined, color: string | undefined, opacity: number) =>
+    `${STYLE_NAMES[style ?? ''] ?? '3D glass'} · ${colorName(color ?? 'primary')} · ${Math.round(opacity * 100)}%`;
+  let activeId = '';
+  const savedBox = section('Saved', 'Saved looks');
+  const list = h('div', 'w-presets');
+  const renderPresets = () => {
+    list.replaceChildren();
+    if (!presets.length) list.append(h('p', 'w-note', 'Nothing saved yet. Set up a look, name it above and tap Save — it will be here to bring back with one tap.'));
+    for (const pr of presets) {
+      const card = h('div', 'w-preset');
+      card.classList.toggle('on', pr.id === activeId);
+      const main = h('button', 'w-preset-main');
+      const dot = h('i');
+      const stops = WAND_COLORS[pr.snap.choices.wandColor] ?? WAND_COLORS.primary;
+      dot.style.background = swatchBg(stops);
+      const text = h('span');
+      text.append(h('b', '', pr.name));
+      text.append(h('small', '', 'With guidance: ' + lookLine(pr.snap.choices.wandStyle, pr.snap.choices.wandColor, pr.snap.vals.opacity ?? 1)));
+      const { staticStyle: ss, staticColor: sc, wandStyle: ws, wandColor: wc } = pr.snap.choices;
+      text.append(h('small', '', 'Without: ' + lookLine(ss === 'same' ? ws : ss, sc === 'match' ? wc : sc, pr.snap.vals.sopacity ?? pr.snap.vals.opacity ?? 1)));
+      main.append(dot, text);
+      main.addEventListener('click', () => { applySnap(pr.snap); activeId = pr.id; renderPresets(); flash(`“${pr.name}” applied`); });
+      const upd = h('button', 'w-preset-act', 'Update');
+      upd.title = 'Replace this look with the current settings';
+      upd.addEventListener('click', () => { pr.snap = snapshot(); persist(); activeId = pr.id; renderPresets(); flash(`“${pr.name}” updated`); });
+      const del = h('button', 'w-preset-act w-del', '✕');
+      del.title = 'Delete';
+      del.addEventListener('click', () => { presets = presets.filter((x) => x.id !== pr.id); persist(); renderPresets(); });
+      card.append(main, upd, del);
+      list.append(card);
+    }
+  };
+  const saveRow = h('div', 'w-saverow');
+  const nameIn = h('input', 'w-text');
+  nameIn.type = 'text';
+  nameIn.placeholder = 'Name this look';
+  nameIn.maxLength = 40;
+  const saveBtn = h('button', 'w-save', 'Save current look');
+  saveBtn.addEventListener('click', () => {
+    const name = nameIn.value.trim() || `Look ${presets.length + 1}`;
+    const pr: Preset = { id: String(Date.now()), name, snap: snapshot() };
+    presets.push(pr); persist(); activeId = pr.id; nameIn.value = ''; renderPresets(); flash(`“${name}” saved`);
   });
-  const copy = document.createElement('button');
-  copy.textContent = 'Copy values';
+  saveRow.append(nameIn, saveBtn);
+  savedBox.append(saveRow);
+  const listSec = section('Saved', 'Tap a look to show it');
+  listSec.append(list);
+  renderPresets();
+
+  setView('on');
+  showTab((() => { try { const t = localStorage.getItem(TAB_KEY); return TABS.includes(t as never) ? (t as string) : 'Look'; } catch { return 'Look'; } })());
+
+  // ── Footer ──
+  const foot = h('div', 'w-foot');
+  const reset = h('button', '', 'Reset all');
+  reset.addEventListener('click', () => { vals = {}; resetters.forEach((r) => r()); apply(); flash('Wand reset'); });
+  const copy = h('button', 'primary', 'Copy settings');
   copy.addEventListener('click', () => {
-    const text = '[Wand guidance settings]\n' + WAND_CONTROLS.map((c) => `${c.label}: ${vals[c.key] ?? c.def}${c.unit}`).join('\n');
-    navigator.clipboard?.writeText(text).then(() => flash('Wand values copied'));
+    const text = '[Wand guidance settings]\n' + summary.map((f) => f()).join('\n');
+    navigator.clipboard?.writeText(text).then(() => flash('Wand settings copied'));
   });
-  actions.append(reset, copy);
-  panel.append(actions);
-  btn.addEventListener('click', () => { panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
+  foot.append(reset, copy);
+
+  panel.append(head, modes, tabBar, body, foot);
+  // The panel itself must never scroll (only its body does): focusing a control or scroll chaining could push the header out of view
+  panel.addEventListener('scroll', () => { panel.scrollTop = 0; panel.scrollLeft = 0; });
+  head.addEventListener('click', () => { panel.scrollTop = 0; });
+  btn.addEventListener('click', () => { panel.style.display = panel.style.display === 'none' ? 'flex' : 'none'; syncView(); });
   for (const node of [panel, btn]) {
-    for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'focusin', 'touchstart', 'keydown']) {
+    for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'focusin', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel', 'keydown']) {
       node.addEventListener(type, (e) => e.stopPropagation());
     }
   }
+  try { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === '1'); } catch { /* ignore */ }
   document.body.append(panel, btn);
 }
 
@@ -571,22 +859,93 @@ function injectStyles(): void {
     [${ATTR}="tag"] { position: fixed; display: none; z-index: 2147483001; pointer-events: none; max-width: 90vw;
       padding: 2px 8px; border-radius: 4px; background: #7c3aed; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       font: 500 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
-    [${ATTR}="toggle"] { position: fixed; left: 12px; bottom: 12px; z-index: 2147483002; display: inline-flex; align-items: center; gap: 6px;
-      height: 32px; padding: 0 12px; border: 1px solid rgba(0,0,0,0.12); border-radius: 999px; background: #fff; color: #333;
-      font: 500 12px/1 system-ui, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,0.12); cursor: pointer; opacity: 0.7; }
+    [${ATTR}="toggle"] { position: fixed; left: 12px; bottom: 12px; z-index: 2147483002; display: inline-flex; align-items: center; gap: 8px;
+      height: 44px; padding: 0 18px; border: 1px solid rgba(0,0,0,0.12); border-radius: 999px; background: #fff; color: #333;
+      font: 500 14px/1 system-ui, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,0.12); cursor: pointer; opacity: 0.8; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     [${ATTR}="toggle"]:hover, [${ATTR}="toggle"].on { opacity: 1; }
-    [${ATTR}="wandbtn"] { position: fixed; left: 84px; bottom: 12px; z-index: 2147483002; height: 32px; padding: 0 12px;
-      border: 1px solid rgba(0,0,0,0.12); border-radius: 999px; background: #fff; color: #333; font: 500 12px/1 system-ui, sans-serif;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.12); cursor: pointer; opacity: 0.7; }
+    [${ATTR}="wandbtn"] { position: fixed; left: 108px; bottom: 12px; z-index: 2147483002; height: 44px; padding: 0 20px;
+      border: 1px solid rgba(0,0,0,0.12); border-radius: 999px; background: #fff; color: #333; font: 500 14px/1 system-ui, sans-serif;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12); cursor: pointer; opacity: 0.8; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     [${ATTR}="wandbtn"]:hover { opacity: 1; }
-    [${ATTR}="wand"] { position: fixed; left: 12px; bottom: 52px; z-index: 2147483002; width: 260px; padding: 10px 12px;
-      border: 1px solid rgba(0,0,0,0.12); border-radius: 10px; background: #fff; color: #333; font: 12px/1.4 system-ui, sans-serif;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
-    [${ATTR}="wand"] label { display: grid; grid-template-columns: 64px 1fr 40px; align-items: center; gap: 6px; margin-top: 6px; }
-    [${ATTR}="wand"] .v { text-align: right; font-variant-numeric: tabular-nums; color: #666; }
-    [${ATTR}="wand"] label.flag { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-    [${ATTR}="wand"] div { display: flex; gap: 6px; margin-top: 10px; }
-    [${ATTR}="wand"] div button { flex: 1; height: 26px; border: 1px solid rgba(0,0,0,0.15); border-radius: 6px; background: #f5f5f5; cursor: pointer; }
+    [${ATTR}="wand"] { position: fixed; left: 12px; bottom: 64px; z-index: 2147483002; width: min(352px, calc(100vw - 24px)); max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px);
+      display: flex; flex-direction: column; border: 1px solid rgba(0,0,0,0.1); border-radius: 16px; background: #fff; color: #222;
+      font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 8px 32px rgba(0,0,0,0.22); overflow: hidden; overflow: clip; overscroll-behavior: contain;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    [${ATTR}="wand"] button { font: inherit; cursor: pointer; touch-action: manipulation; }
+    [${ATTR}="wand"] .w-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 6px 16px; font-size: 15px; flex: none; }
+    [${ATTR}="wand"] .w-headbtns { display: flex; gap: 2px; }
+    [${ATTR}="wand"] .w-x { border: 0; background: none; color: #777; width: 44px; height: 44px; border-radius: 12px; font-size: 16px; }
+    [${ATTR}="wand"] .w-x:hover, [${ATTR}="wand"] .w-x:active { background: #f0f0f0; color: #222; }
+    [${ATTR}="wand"].collapsed .w-modes, [${ATTR}="wand"].collapsed .w-tabs, [${ATTR}="wand"].collapsed .w-body, [${ATTR}="wand"].collapsed .w-foot { display: none; }
+    [${ATTR}="wand"].collapsed .w-head { padding-bottom: 8px; }
+    [${ATTR}="wand"] .w-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin: 0 14px; padding: 3px; background: #f1f1f4; border-radius: 12px; flex: none; }
+    [${ATTR}="wand"] .w-tabs button { height: 40px; border: 0; border-radius: 10px; background: none; color: #666; font-weight: 500; font-size: 13px; }
+    [${ATTR}="wand"] .w-tabs button[hidden] { display: none; }
+    [${ATTR}="wand"] .w-tabs button.on { background: #fff; color: #222; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+    [${ATTR}="wand"] .w-modes { grid-template-columns: 1fr 1fr; margin-bottom: 8px; }
+    [${ATTR}="wand"] .w-note { margin: 0 0 10px; color: #6b6b76; font-size: 13px; }
+    [${ATTR}="wand"] .w-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 16px 12px; }
+    [${ATTR}="wand"] .w-body { scrollbar-width: auto; scrollbar-color: #7c3aed #ececf2; }
+    [${ATTR}="wand"] .w-body::-webkit-scrollbar { width: 18px; }
+    [${ATTR}="wand"] .w-body::-webkit-scrollbar-track { background: #ececf2; border-radius: 9px; margin: 6px 0; }
+    [${ATTR}="wand"] .w-body::-webkit-scrollbar-thumb { background: #7c3aed; border-radius: 9px; border: 4px solid #ececf2; min-height: 56px; }
+    [${ATTR}="wand"] .w-body::-webkit-scrollbar-thumb:active { background: #5b21b6; }
+    [${ATTR}="wand"] .w-page[hidden], [${ATTR}="wand"] .w-sec[hidden] { display: none; }
+    [${ATTR}="wand"] .w-sec { padding: 14px 0 6px; border-bottom: 1px solid #eee; }
+    [${ATTR}="wand"] .w-sec:last-child { border-bottom: 0; }
+    [${ATTR}="wand"] .w-title { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a8a94; margin-bottom: 10px; }
+    [${ATTR}="wand"] .w-row { display: flex; align-items: center; gap: 6px; }
+    [${ATTR}="wand"] .w-name { flex: 1; font-weight: 500; color: #333; }
+    [${ATTR}="wand"] .w-name small { display: block; font-weight: 400; color: #8a8a94; font-size: 12px; }
+    [${ATTR}="wand"] .w-val { color: #666; font-variant-numeric: tabular-nums; }
+    [${ATTR}="wand"] .w-reset { border: 0; background: none; color: #7c3aed; width: 36px; height: 36px; padding: 0; font-size: 18px; border-radius: 8px; }
+    [${ATTR}="wand"] .w-slider { margin-bottom: 8px; }
+    [${ATTR}="wand"] input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 36px; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+    [${ATTR}="wand"] input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, #7c3aed var(--p, 0%), #e3e3ea var(--p, 0%)); }
+    [${ATTR}="wand"] input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: #fff; border: 2px solid #7c3aed; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+    [${ATTR}="wand"] input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: #e3e3ea; }
+    [${ATTR}="wand"] input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: #7c3aed; }
+    [${ATTR}="wand"] input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid #7c3aed; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+    [${ATTR}="wand"] .w-choice { margin-bottom: 14px; }
+    [${ATTR}="wand"] .w-choice > .w-name { margin-bottom: 8px; }
+    [${ATTR}="wand"] .w-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    [${ATTR}="wand"] .w-chips button { min-height: 40px; padding: 0 16px; border: 1px solid #e0e0e6; border-radius: 999px; background: #fff; color: #444; }
+    [${ATTR}="wand"] .w-chips button:active { background: #f1eaff; }
+    [${ATTR}="wand"] .w-chips button.on { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+    [${ATTR}="wand"] .w-group { margin: 10px 0 6px; font-size: 12px; color: #8a8a94; }
+    [${ATTR}="wand"] .w-sw { display: flex; flex-wrap: wrap; gap: 10px; }
+    [${ATTR}="wand"] .w-sw button { width: 40px; height: 40px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.18); padding: 0; }
+    [${ATTR}="wand"] .w-sw button.match { background: #f1f1f4; color: #555; font-weight: 700; }
+    [${ATTR}="wand"] .w-sw button:active { transform: scale(0.92); }
+    [${ATTR}="wand"] .w-sw button.on { box-shadow: 0 0 0 3px #7c3aed; }
+    [${ATTR}="wand"] .w-hex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; user-select: text; -webkit-user-select: text; }
+    [${ATTR}="wand"] .w-hex button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; border: 1px solid #e0e0e6; border-radius: 10px; background: #fafafc; color: #444; font: 12.5px ui-monospace, Menlo, monospace; }
+    [${ATTR}="wand"] .w-hex button:active { border-color: #7c3aed; background: #f5f0ff; }
+    [${ATTR}="wand"] .w-hex i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
+    [${ATTR}="wand"] .w-hexnote { color: #8a8a94; font-size: 12px; }
+    [${ATTR}="wand"] .w-switch { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 4px; cursor: pointer; }
+    [${ATTR}="wand"] .w-switch input { position: absolute; opacity: 0; pointer-events: none; }
+    [${ATTR}="wand"] .w-switch i { position: relative; width: 48px; height: 28px; border-radius: 999px; background: #cfcfd8; transition: background 0.15s; flex: none; }
+    [${ATTR}="wand"] .w-switch i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.15s; box-shadow: 0 1px 2px rgba(0,0,0,0.25); }
+    [${ATTR}="wand"] .w-switch input:checked + i { background: #7c3aed; }
+    [${ATTR}="wand"] .w-switch input:checked + i::after { transform: translateX(20px); }
+    [${ATTR}="wand"] .w-saverow { display: flex; gap: 8px; }
+    [${ATTR}="wand"] .w-text { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #d8d8e0; border-radius: 12px; font: inherit; user-select: text; -webkit-user-select: text; }
+    [${ATTR}="wand"] .w-save { height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: #7c3aed; color: #fff; font-weight: 600; }
+    [${ATTR}="wand"] .w-presets { display: flex; flex-direction: column; gap: 8px; }
+    [${ATTR}="wand"] .w-preset { display: flex; align-items: stretch; border: 1px solid #e0e0e6; border-radius: 14px; overflow: hidden; background: #fff; }
+    [${ATTR}="wand"] .w-preset.on { border-color: #7c3aed; box-shadow: 0 0 0 2px rgba(124,58,237,0.25); }
+    [${ATTR}="wand"] .w-preset-main { flex: 1; min-width: 0; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 0; background: none; text-align: left; }
+    [${ATTR}="wand"] .w-preset-main:active { background: #f5f0ff; }
+    [${ATTR}="wand"] .w-preset-main i { flex: none; width: 36px; height: 36px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.18); }
+    [${ATTR}="wand"] .w-preset-main span { min-width: 0; display: flex; flex-direction: column; }
+    [${ATTR}="wand"] .w-preset-main b { font-size: 14px; }
+    [${ATTR}="wand"] .w-preset-main small { color: #8a8a94; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    [${ATTR}="wand"] .w-preset-act { width: 60px; border: 0; border-left: 1px solid #eee; background: #fafafc; color: #555; font-size: 12px; font-weight: 500; }
+    [${ATTR}="wand"] .w-preset-act.w-del { width: 48px; color: #c0392b; font-size: 15px; }
+    [${ATTR}="wand"] .w-foot { display: flex; gap: 10px; padding: 10px 16px 14px; border-top: 1px solid #eee; background: #fafafc; flex: none; }
+    [${ATTR}="wand"] .w-foot button { flex: 1; height: 48px; border: 1px solid #dcdce4; border-radius: 12px; background: #fff; color: #333; font-weight: 500; }
+    [${ATTR}="wand"] .w-foot button.primary { background: #7c3aed; border-color: #7c3aed; color: #fff; }
     [${ATTR}="toggle"].on { background: #7c3aed; border-color: #7c3aed; color: #fff; }
     [${ATTR}="toast"] { position: fixed; left: 50%; bottom: 20px; z-index: 2147483002; transform: translate(-50%, 8px); opacity: 0;
       padding: 8px 14px; border-radius: 8px; background: #1f1f1f; color: #fff; font: 13px/18px system-ui, sans-serif;

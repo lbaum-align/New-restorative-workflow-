@@ -29,6 +29,12 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
     attr.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aReveal', attr);
 
+    // When the brush last touched each vertex (seconds, 0 = never) — drives the blue Feedback scan marks
+    const painted = new Float32Array(count);
+    const paintedAttr = new THREE.BufferAttribute(painted, 1);
+    paintedAttr.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('aPaint', paintedAttr);
+
     // Normalized XZ footprint → region grid index per vertex
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (let i = 0; i < count; i++) {
@@ -50,7 +56,7 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
     }
 
     return {
-      pos, posArray, count, reveal, attr, regionIdx, totalPerRegion,
+      pos, posArray, count, reveal, attr, painted, paintedAttr, regionIdx, totalPerRegion,
       coveredPerRegion: new Int32Array(GRID * GRID),
       globalCovered: 0,
     };
@@ -59,7 +65,9 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
   /** Reveal vertices within `radius` (local units) of a local-space point. */
   const paintAtLocal = useCallback((local: THREE.Vector3, radius: number, strength = 0.6) => {
     if (!data) return;
-    const { posArray, count, reveal, attr, regionIdx, coveredPerRegion } = data;
+    const { posArray, count, reveal, attr, painted, paintedAttr, regionIdx, coveredPerRegion } = data;
+    const now = performance.now() / 1000;
+    let touched = false;
     const r = radius, r2 = r * r;
     const lx = local.x, ly = local.y, lz = local.z;
     let changed = false;
@@ -70,6 +78,8 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
       if (d2 > r2) continue;
       const add = (1 - Math.sqrt(d2) / r) * strength; // soft falloff
       if (add <= 0) continue;
+      painted[i] = now;
+      touched = true;
       const prev = reveal[i];
       let v = prev + add;
       if (v > 1) v = 1;
@@ -83,6 +93,7 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
       }
     }
     if (changed) attr.needsUpdate = true;
+    if (touched) paintedAttr.needsUpdate = true;
   }, [data]);
 
   const getCoverage = useCallback(() => {
@@ -103,6 +114,8 @@ export function useBrushReveal(geometry: THREE.BufferGeometry | null) {
   const reset = useCallback(() => {
     if (!data) return;
     data.reveal.fill(0);
+    data.painted.fill(0);
+    data.paintedAttr.needsUpdate = true;
     data.coveredPerRegion.fill(0);
     data.globalCovered = 0;
     data.attr.needsUpdate = true;
